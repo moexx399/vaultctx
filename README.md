@@ -130,7 +130,7 @@ contexts:
 | --- | --- |
 | `token` | prompts for a token (or `params.token`) and verifies it |
 | `userpass`, `ldap`, `okta`, `radius` | `username` + prompted password (or `params.password`); extra `params` such as `passcode` or `totp` are sent too |
-| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback` |
+| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback`; gives up if the login is not completed within 5 minutes |
 | `azure` | gets a token from the VM's managed identity, falling back to the Azure CLI (`az login`); `params` can set `subscription_id`, `resource_group_name`, `vm_name`, `vmss_name`, or `jwt`; `resource` changes the token audience |
 | anything else (`approle`, `jwt`, `kubernetes`, `github`, `cert`, ...) | writes `params` (plus `role`) to `auth/<mount>/login` |
 
