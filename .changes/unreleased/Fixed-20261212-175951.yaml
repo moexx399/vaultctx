@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Concurrent `vaultctx` runs no longer lose config, state or token cache updates: commands that change them take an advisory lock (`.lock` in the vaultctx home), which is not held during interactive logins.'
+time: 2026-12-12T17:59:51.696062087-06:00

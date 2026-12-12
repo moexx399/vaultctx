@@ -144,6 +144,11 @@ owner-only (0600) permissions, alongside the token's expiry. On switch,
 expired or been revoked; if Vault is unreachable it keeps the cached token.
 `vaultctx logout` revokes the token and removes it from the cache.
 
+Commands that change the config, state or token cache take an advisory lock
+on `.lock` in the same directory, so concurrent `vaultctx` runs (two
+terminals, a tmux popup) do not overwrite each other. The lock is not held
+while you log in, so a slow browser login does not block other shells.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Every change needs a

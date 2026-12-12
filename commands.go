@@ -117,15 +117,17 @@ func (a *app) add(args []string) error {
 		return err
 	}
 
-	cfg, err := a.st.LoadConfig()
-	if err != nil {
-		return err
-	}
-	if _, exists := cfg.Find(c.Name); exists {
-		return fmt.Errorf("context %q already exists", c.Name)
-	}
-	cfg.Contexts = append(cfg.Contexts, c)
-	if err := a.st.SaveConfig(cfg); err != nil {
+	if err := a.locked(func() error {
+		cfg, err := a.st.LoadConfig()
+		if err != nil {
+			return err
+		}
+		if _, exists := cfg.Find(c.Name); exists {
+			return fmt.Errorf("context %q already exists", c.Name)
+		}
+		cfg.Contexts = append(cfg.Contexts, c)
+		return a.st.SaveConfig(cfg)
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.errw, "Added context %q. Switch to it with 'vaultctx %s'.\n", c.Name, c.Name)
