@@ -1,6 +1,7 @@
 package login
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -9,10 +10,14 @@ import (
 	"html"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/hashicorp/vault/api"
+
+	"github.com/moexx399/vaultctx/internal/store"
 )
 
 const defaultOIDCPort = 8250
@@ -29,11 +34,17 @@ type callbackResult struct {
 // oidcLogin performs the same browser flow as `vault login -method=oidc`:
 // request an auth URL, open it, and exchange the redirect on a local
 // callback listener for a Vault token.
-func oidcLogin(ctx context.Context, client *api.Client, mount, role string, port int, data map[string]any, ui UI) (*api.Secret, error) {
+// The callback listens on a.ListenAddress and Vault redirects to
+// a.CallbackHost (both default to localhost), so a login on a remote host can
+// be completed through an SSH port forward.
+func oidcLogin(ctx context.Context, client *api.Client, mount string, a store.Auth, data map[string]any, ui UI) (*api.Secret, error) {
+	port := a.CallbackPort
 	if port == 0 {
 		port = defaultOIDCPort
 	}
-	ln, err := net.Listen("tcp", fmt.Sprintf("localhost:%d", port))
+	listenAddr := cmp.Or(a.ListenAddress, "localhost")
+	callbackHost := cmp.Or(a.CallbackHost, "localhost")
+	ln, err := net.Listen("tcp", net.JoinHostPort(listenAddr, strconv.Itoa(port)))
 	if err != nil {
 		return nil, fmt.Errorf("start OIDC callback listener: %w", err)
 	}
@@ -45,8 +56,13 @@ func oidcLogin(ctx context.Context, client *api.Client, mount, role string, port
 	}
 	nonce := hex.EncodeToString(nonceBytes)
 
+	role := a.Role
 	data["role"] = role
-	data["redirect_uri"] = fmt.Sprintf("http://localhost:%d/oidc/callback", port)
+	data["redirect_uri"] = (&url.URL{
+		Scheme: "http",
+		Host:   net.JoinHostPort(callbackHost, strconv.Itoa(port)),
+		Path:   "/oidc/callback",
+	}).String()
 	data["client_nonce"] = nonce
 	secret, err := client.Logical().WriteWithContext(ctx, "auth/"+mount+"/oidc/auth_url", data)
 	if err != nil {
@@ -97,9 +113,14 @@ func oidcLogin(ctx context.Context, client *api.Client, mount, role string, port
 	go srv.Serve(ln)
 	defer srv.Close()
 
-	fmt.Fprintf(ui.Err, "Complete the login in your browser. If it did not open, visit:\n\n    %s\n\n", authURL)
-	if err := ui.OpenBrowser(authURL); err != nil {
-		fmt.Fprintf(ui.Err, "warning: could not open browser: %v\n", err)
+	if a.SkipBrowser {
+		fmt.Fprintf(ui.Err, "Complete the login by visiting this URL in a browser:\n\n    %s\n\n", authURL)
+		fmt.Fprintf(ui.Err, "Waiting for the OIDC callback on %s.\n", ln.Addr())
+	} else {
+		fmt.Fprintf(ui.Err, "Complete the login in your browser. If it did not open, visit:\n\n    %s\n\n", authURL)
+		if err := ui.OpenBrowser(authURL); err != nil {
+			fmt.Fprintf(ui.Err, "warning: could not open browser: %v\n", err)
+		}
 	}
 
 	timer := time.NewTimer(oidcTimeout)

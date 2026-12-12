@@ -90,6 +90,9 @@ func (a *app) add(args []string) error {
 	fs.StringVar(&c.Auth.Role, "role", "", "role for oidc, azure, and generic methods")
 	fs.StringVar(&c.Auth.Username, "username", "", "username for userpass, ldap, okta, radius (default: OS user)")
 	fs.IntVar(&c.Auth.CallbackPort, "callback-port", 0, "local OIDC callback port (default 8250)")
+	fs.BoolVar(&c.Auth.SkipBrowser, "skip-browser", false, "OIDC: print the login URL instead of opening a browser")
+	fs.StringVar(&c.Auth.ListenAddress, "listen-address", "", "OIDC: local address the callback listener binds to (default localhost)")
+	fs.StringVar(&c.Auth.CallbackHost, "callback-host", "", "OIDC: host in the redirect URI Vault sends the browser to (default localhost)")
 	fs.StringVar(&c.Auth.Resource, "resource", "", "Azure token resource (default https://management.azure.com/)")
 	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login)")
 	fs.Usage = func() {
