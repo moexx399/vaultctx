@@ -15,9 +15,11 @@ var Vars = []string{
 	"VAULT_TOKEN",
 	"VAULT_NAMESPACE",
 	"VAULT_CACERT",
+	"VAULT_CAPATH",
 	"VAULT_CLIENT_CERT",
 	"VAULT_CLIENT_KEY",
 	"VAULT_SKIP_VERIFY",
+	"VAULT_TLS_SERVER_NAME",
 }
 
 // Supported shells for env output and shell-init.

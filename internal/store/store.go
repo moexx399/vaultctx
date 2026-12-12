@@ -26,14 +26,18 @@ type Config struct {
 
 // Context describes one Vault server and how to log in to it.
 type Context struct {
-	Name       string `yaml:"name"`
-	Address    string `yaml:"address"`
-	Namespace  string `yaml:"namespace,omitempty"`
-	CACert     string `yaml:"ca_cert,omitempty"`
+	Name      string `yaml:"name"`
+	Address   string `yaml:"address"`
+	Namespace string `yaml:"namespace,omitempty"`
+	CACert    string `yaml:"ca_cert,omitempty"`
+	// CAPath is a directory of PEM CA certificates.
+	CAPath     string `yaml:"ca_path,omitempty"`
 	ClientCert string `yaml:"client_cert,omitempty"`
 	ClientKey  string `yaml:"client_key,omitempty"`
-	SkipVerify bool   `yaml:"skip_verify,omitempty"`
-	Auth       Auth   `yaml:"auth"`
+	// TLSServerName is the SNI host name to use when connecting via TLS.
+	TLSServerName string `yaml:"tls_server_name,omitempty"`
+	SkipVerify    bool   `yaml:"skip_verify,omitempty"`
+	Auth          Auth   `yaml:"auth"`
 }
 
 // Auth selects the auth method used by `vaultctx login`.

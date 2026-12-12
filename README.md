@@ -45,6 +45,11 @@ vaultctx shell-init fish | source      # ~/.config/fish/config.fish
 
 Without it, apply a context manually with `eval "$(vaultctx env)"`.
 
+The exported variables are `VAULTCTX_CONTEXT`, `VAULT_ADDR`, `VAULT_TOKEN`,
+`VAULT_NAMESPACE`, `VAULT_CACERT`, `VAULT_CAPATH`, `VAULT_CLIENT_CERT`,
+`VAULT_CLIENT_KEY`, `VAULT_SKIP_VERIFY` and `VAULT_TLS_SERVER_NAME`; any the
+context does not set are unset, so nothing leaks from one context to the next.
+
 Each shell keeps its own active context (`$VAULTCTX_CONTEXT`, handy in your
 prompt). New shells start in the context you most recently switched to.
 
@@ -99,7 +104,8 @@ contexts:
   - name: prod
     address: https://vault.example.com
     namespace: admin/team-a          # Vault Enterprise / HCP
-    ca_cert: /etc/ssl/vault-ca.pem   # also: client_cert, client_key, skip_verify
+    ca_cert: /etc/ssl/vault-ca.pem   # also: ca_path, client_cert, client_key,
+                                     # tls_server_name, skip_verify
     auth:
       method: oidc
       role: engineer
