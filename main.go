@@ -434,6 +434,11 @@ func (a *app) ensureToken(ctx context.Context, c *store.Context, force bool) (*s
 		if err != nil {
 			return nil, err
 		}
+		if tok != nil && tok.Expired(a.now()) && tok.Renewable && !tok.PastExpiry(a.now()) {
+			if renewed := a.renewToken(ctx, client, c, tok); renewed != nil {
+				return renewed, nil
+			}
+		}
 		if tok != nil && !tok.Expired(a.now()) {
 			client.SetToken(tok.Token)
 			_, err := client.Auth().Token().LookupSelfWithContext(ctx)
@@ -460,10 +465,40 @@ func (a *app) ensureToken(ctx context.Context, c *store.Context, force bool) (*s
 	id, _ := secret.TokenID()
 	ttl, _ := secret.TokenTTL()
 	tok := store.NewToken(id, ttl, a.now())
+	tok.Renewable, _ = secret.TokenIsRenewable()
 	if err := a.st.SaveToken(c.Name, tok); err != nil {
 		return nil, err
 	}
 	return tok, nil
+}
+
+// renewToken renews a cached token that is close to expiry with
+// auth/token/renew-self and caches the new expiry. It returns nil, so the
+// caller logs in again, if renewal fails or does not extend the token past
+// the expiry margin (e.g. because it has reached its max TTL).
+func (a *app) renewToken(ctx context.Context, client *api.Client, c *store.Context, tok *store.Token) *store.Token {
+	client.SetToken(tok.Token)
+	defer client.SetToken("")
+	secret, err := client.Auth().Token().RenewSelfWithContext(ctx, 0)
+	if err != nil {
+		fmt.Fprintf(a.errw, "Could not renew token for %q: %v\n", c.Name, err)
+		return nil
+	}
+	ttl, err := secret.TokenTTL()
+	if err != nil || ttl <= 0 {
+		return nil
+	}
+	renewed := store.NewToken(tok.Token, ttl, a.now())
+	renewed.Renewable, _ = secret.TokenIsRenewable()
+	if !renewed.ExpiresAt.After(tok.ExpiresAt) || renewed.Expired(a.now()) {
+		fmt.Fprintf(a.errw, "Token for %q has reached its maximum TTL.\n", c.Name)
+		return nil
+	}
+	if err := a.st.SaveToken(c.Name, renewed); err != nil {
+		fmt.Fprintf(a.errw, "warning: could not cache renewed token: %v\n", err)
+	}
+	fmt.Fprintf(a.errw, "Renewed token for %q (%s).\n", c.Name, a.describeExpiry(renewed))
+	return renewed
 }
 
 // envVars returns the environment for c (nil c unsets everything).
