@@ -258,6 +258,9 @@ func (a *app) delete(names []string) error {
 	deletedActive := false
 	for _, name := range names {
 		if name == "." {
+			if active == "" {
+				return errors.New("no current context")
+			}
 			name = active
 		}
 		i := slices.IndexFunc(cfg.Contexts, func(c store.Context) bool { return c.Name == name })
@@ -475,9 +478,9 @@ func (a *app) envVars(c *store.Context) (map[string]string, error) {
 		"VAULTCTX_CONTEXT":  c.Name,
 		"VAULT_ADDR":        c.Address,
 		"VAULT_NAMESPACE":   c.Namespace,
-		"VAULT_CACERT":      c.CACert,
-		"VAULT_CLIENT_CERT": c.ClientCert,
-		"VAULT_CLIENT_KEY":  c.ClientKey,
+		"VAULT_CACERT":      expandHome(c.CACert),
+		"VAULT_CLIENT_CERT": expandHome(c.ClientCert),
+		"VAULT_CLIENT_KEY":  expandHome(c.ClientKey),
 	}
 	if c.SkipVerify {
 		vars["VAULT_SKIP_VERIFY"] = "true"
@@ -534,9 +537,9 @@ func newClient(c *store.Context) (*api.Client, error) {
 	}
 	cfg.Address = c.Address
 	if err := cfg.ConfigureTLS(&api.TLSConfig{
-		CACert:     c.CACert,
-		ClientCert: c.ClientCert,
-		ClientKey:  c.ClientKey,
+		CACert:     expandHome(c.CACert),
+		ClientCert: expandHome(c.ClientCert),
+		ClientKey:  expandHome(c.ClientKey),
 		Insecure:   c.SkipVerify,
 	}); err != nil {
 		return nil, err
