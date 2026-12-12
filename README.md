@@ -88,6 +88,9 @@ vaultctx shell-init SHELL
 
 Set `VAULTCTX_IGNORE_FZF=1` to disable the fzf picker.
 
+`vaultctx -d` checks every name before deleting anything, so a typo leaves
+all contexts and cached tokens in place.
+
 ## Configuration
 
 Contexts live in `~/.config/vaultctx/config.yaml` (or
