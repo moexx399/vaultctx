@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/user"
 
 	"github.com/hashicorp/vault/api"
@@ -31,7 +30,7 @@ func Login(ctx context.Context, client *api.Client, a store.Auth, ui UI) (*api.S
 	mount := a.MountPath()
 	data := map[string]any{}
 	for k, v := range a.Params {
-		data[k] = os.ExpandEnv(v)
+		data[k] = expandParam(v)
 	}
 
 	var (
