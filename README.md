@@ -30,6 +30,14 @@ brew install --cask vaultctx
 Or with Go: `go install github.com/moexx399/vaultctx@latest`, or download a
 binary from the [releases page](https://github.com/moexx399/vaultctx/releases).
 
+Release archives and `checksums.txt` carry GitHub build provenance
+attestations. To check that a download was built by this repository's release
+workflow:
+
+```bash
+gh attestation verify vaultctx_<version>_<os>_<arch>.tar.gz -R moexx399/vaultctx
+```
+
 ## Shell integration
 
 Vault clients (the `vault` CLI, Terraform, SDKs) read `VAULT_ADDR`,
