@@ -144,6 +144,25 @@ owner-only (0600) permissions, alongside the token's expiry. On switch,
 expired or been revoked; if Vault is unreachable it keeps the cached token.
 `vaultctx logout` revokes the token and removes it from the cache.
 
+To keep tokens in the OS credential store instead of files, set `token_store`
+at the top level of `config.yaml`:
+
+```yaml
+token_store: keychain   # or "file" (the default)
+contexts:
+  - name: dev
+    ...
+```
+
+`keychain` uses the macOS Keychain, the Windows Credential Manager, or on
+Linux the freedesktop Secret Service over D-Bus, so a provider such as GNOME
+Keyring or KWallet must be running and unlocked (headless servers usually have
+none; keep `file` there). Tokens are stored under the service `vaultctx` with
+the account `<vaultctx home>/<context>`. Switching backends does not migrate
+existing tokens; `vaultctx` simply logs in again the next time each context
+needs a token. Run `vaultctx logout` for each context first if you want the old
+backend cleaned up.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Every change needs a
