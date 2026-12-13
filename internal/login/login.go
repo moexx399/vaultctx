@@ -47,6 +47,8 @@ func Login(ctx context.Context, client *api.Client, a store.Auth, ui UI) (*api.S
 		secret, err = oidcLogin(ctx, client, mount, a.Role, a.CallbackPort, data, ui)
 	case "azure":
 		secret, err = azureLogin(ctx, client, mount, a.Role, a.Resource, data)
+	case "aws":
+		secret, err = awsLogin(ctx, client, mount, a.Role, a.Region, data)
 	default:
 		if a.Role != "" {
 			data["role"] = a.Role

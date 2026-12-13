@@ -39,7 +39,7 @@ type Context struct {
 // Auth selects the auth method used by `vaultctx login`.
 type Auth struct {
 	// Method is the auth method type: token, userpass, ldap, okta, radius,
-	// oidc, azure, or any other type, which is logged in to generically by
+	// oidc, azure, aws, or any other type, which is logged in to generically by
 	// writing Params (plus role) to auth/<mount>/login.
 	Method string `yaml:"method"`
 	// Mount is the auth mount path; defaults to Method.
@@ -54,6 +54,9 @@ type Auth struct {
 	// Resource is the Azure resource to request a token for
 	// (default https://management.azure.com/).
 	Resource string `yaml:"resource,omitempty"`
+	// Region is the AWS region used to sign the STS request of aws (iam)
+	// logins (default us-east-1).
+	Region string `yaml:"region,omitempty"`
 }
 
 // MountPath returns the auth mount path, defaulting to the method name.
