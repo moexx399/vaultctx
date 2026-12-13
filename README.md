@@ -135,7 +135,11 @@ whatever the token state, so check `.token.state`, e.g.
 
 Contexts live in `~/.config/vaultctx/config.yaml` (or
 `$XDG_CONFIG_HOME/vaultctx`, or `$VAULTCTX_HOME`). Add them with
-`vaultctx add` or edit the file directly:
+`vaultctx add` (the name may come before or after the flags, e.g.
+`vaultctx add --address https://vault.example.com prod`) or edit the file
+directly. A leading `~` in `ca_cert`, `client_cert` and `client_key` (or the
+`--ca-cert`, `--client-cert` and `--client-key` flags) means your home
+directory:
 
 ```yaml
 contexts:

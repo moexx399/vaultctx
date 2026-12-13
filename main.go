@@ -261,6 +261,9 @@ func (a *app) delete(names []string) error {
 	deletedActive := false
 	for _, name := range names {
 		if name == "." {
+			if active == "" {
+				return errors.New("no current context")
+			}
 			name = active
 		}
 		i := slices.IndexFunc(cfg.Contexts, func(c store.Context) bool { return c.Name == name })
@@ -652,12 +655,12 @@ func newClient(c *store.Context) (*api.Client, error) {
 	}
 	cfg.Address = c.Address
 	if err := cfg.ConfigureTLS(&api.TLSConfig{
-		CACert:        c.CACert,
+		CACert:     expandHome(c.CACert),
+		ClientCert: expandHome(c.ClientCert),
+		ClientKey:  expandHome(c.ClientKey),
+		Insecure:   c.SkipVerify,
 		CAPath:        c.CAPath,
-		ClientCert:    c.ClientCert,
-		ClientKey:     c.ClientKey,
 		TLSServerName: c.TLSServerName,
-		Insecure:      c.SkipVerify,
 	}); err != nil {
 		return nil, err
 	}

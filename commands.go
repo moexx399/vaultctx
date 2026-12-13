@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -108,6 +109,17 @@ func (a *app) add(args []string) error {
 		}
 		return err
 	}
+	// Flag parsing stops at the first positional argument, so also accept
+	// the name after (or between) flags: add --address URL NAME [flags].
+	if c.Name == "" && fs.NArg() > 0 {
+		c.Name = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+	}
 	if c.Name == "" || fs.NArg() > 0 {
 		fs.Usage()
 		return errors.New("expected exactly one context name")
@@ -115,6 +127,9 @@ func (a *app) add(args []string) error {
 	if len(params) > 0 {
 		c.Auth.Params = params
 	}
+	c.CACert = expandHome(c.CACert)
+	c.ClientCert = expandHome(c.ClientCert)
+	c.ClientKey = expandHome(c.ClientKey)
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -174,6 +189,20 @@ func (a *app) env(args []string) error {
 		return err
 	}
 	return shell.WriteEnv(a.out, sh, vars)
+}
+
+// expandHome replaces a leading "~" in path with the user's home directory,
+// as a shell would, so "--ca-cert=~/ca.pem" and hand-edited config paths
+// work. Paths it cannot expand are returned unchanged.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[1:])
 }
 
 func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
