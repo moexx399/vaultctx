@@ -58,8 +58,7 @@ homebrew_casks:
 # Scoop manifest for Windows (`scoop bucket add moexx399
 # https://github.com/moexx399/scoop-bucket`). release.yml sets
 # SCOOP_BUCKET_GITHUB_TOKEN from the SCOOP_BUCKET_GITHUB_TOKEN secret, or the
-# HOMEBREW_TAP_GITHUB_TOKEN secret if that is not set. Upload is skipped only
-# if neither is available.
+# HOMEBREW_TAP_GITHUB_TOKEN secret if that is not set.
 scoops:
   - name: vaultctx
     homepage: https://github.com/moexx399/vaultctx
@@ -69,6 +68,6 @@ scoops:
     repository:
       owner: moexx399
       name: scoop-bucket
-      token: '{{ envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "" }}'
-    skip_upload: '{{ if eq (envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "") "" }}true{{ else }}false{{ end }}'
+      # Only .Env is available in this template (no envOrDefault).
+      token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
     commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
