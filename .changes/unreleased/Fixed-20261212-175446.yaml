@@ -1,0 +1,3 @@
+kind: Fixed
+body: OIDC login no longer fails when the callback receives a request without `state` (a prefetch, reload or stray request), and gives up after 5 minutes if the browser login is never completed.
+time: 2026-12-12T17:54:46.02934369-06:00
