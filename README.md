@@ -27,6 +27,15 @@ brew trust --cask moexx399/tap/vaultctx   # Homebrew 6+ requires trusting non-of
 brew install --cask vaultctx
 ```
 
+On Windows, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add moexx399 https://github.com/moexx399/scoop-bucket
+scoop install moexx399/vaultctx
+```
+
+Then add the PowerShell integration (see below) to your `$PROFILE`.
+
 Or with Go: `go install github.com/moexx399/vaultctx@latest`, or download a
 binary from the [releases page](https://github.com/moexx399/vaultctx/releases).
 
