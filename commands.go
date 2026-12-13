@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -82,8 +83,10 @@ func (a *app) add(args []string) error {
 	fs.StringVar(&c.Address, "address", "", "Vault address, e.g. https://vault.example.com:8200 (required)")
 	fs.StringVar(&c.Namespace, "namespace", "", "Vault Enterprise namespace")
 	fs.StringVar(&c.CACert, "ca-cert", "", "path to a PEM CA certificate")
+	fs.StringVar(&c.CAPath, "ca-path", "", "path to a directory of PEM CA certificates")
 	fs.StringVar(&c.ClientCert, "client-cert", "", "path to a PEM client certificate")
 	fs.StringVar(&c.ClientKey, "client-key", "", "path to a PEM client key")
+	fs.StringVar(&c.TLSServerName, "tls-server-name", "", "TLS server name (SNI) to use when connecting")
 	fs.BoolVar(&c.SkipVerify, "skip-verify", false, "disable TLS verification (insecure)")
 	fs.StringVar(&c.Auth.Method, "method", "token", "auth method: token, userpass, ldap, okta, radius, oidc, azure, or any other\n(other methods write --param values and --role to auth/<mount>/login)")
 	fs.StringVar(&c.Auth.Mount, "mount", "", "auth mount path (default: the method name)")
@@ -91,7 +94,7 @@ func (a *app) add(args []string) error {
 	fs.StringVar(&c.Auth.Username, "username", "", "username for userpass, ldap, okta, radius (default: OS user)")
 	fs.IntVar(&c.Auth.CallbackPort, "callback-port", 0, "local OIDC callback port (default 8250)")
 	fs.StringVar(&c.Auth.Resource, "resource", "", "Azure token resource (default https://management.azure.com/)")
-	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login)")
+	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login,\n@PATH reads the value from a file)")
 	fs.Usage = func() {
 		fmt.Fprintln(a.errw, "Usage: vaultctx add NAME --address URL [flags]")
 		fs.PrintDefaults()
@@ -106,6 +109,17 @@ func (a *app) add(args []string) error {
 		}
 		return err
 	}
+	// Flag parsing stops at the first positional argument, so also accept
+	// the name after (or between) flags: add --address URL NAME [flags].
+	if c.Name == "" && fs.NArg() > 0 {
+		c.Name = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+	}
 	if c.Name == "" || fs.NArg() > 0 {
 		fs.Usage()
 		return errors.New("expected exactly one context name")
@@ -113,6 +127,10 @@ func (a *app) add(args []string) error {
 	if len(params) > 0 {
 		c.Auth.Params = params
 	}
+	c.CACert = expandHome(c.CACert)
+	c.ClientCert = expandHome(c.ClientCert)
+	c.ClientKey = expandHome(c.ClientKey)
+	c.CAPath = expandHome(c.CAPath)
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -135,7 +153,7 @@ func (a *app) add(args []string) error {
 func (a *app) env(args []string) error {
 	fs := flag.NewFlagSet("env", flag.ContinueOnError)
 	fs.SetOutput(a.errw)
-	shellName := fs.String("shell", "", "output syntax: bash, zsh, or fish (default bash/zsh)")
+	shellName := fs.String("shell", "", "output syntax: bash, zsh, fish, or pwsh (default bash/zsh)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -172,6 +190,20 @@ func (a *app) env(args []string) error {
 		return err
 	}
 	return shell.WriteEnv(a.out, sh, vars)
+}
+
+// expandHome replaces a leading "~" in path with the user's home directory,
+// as a shell would, so "--ca-cert=~/ca.pem" and hand-edited config paths
+// work. Paths it cannot expand are returned unchanged.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[1:])
 }
 
 func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
