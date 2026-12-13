@@ -1,0 +1,3 @@
+kind: Added
+body: '`vaultctx status --json` prints the context, auth settings and token state, expiry, identity and policies as a JSON object.'
+time: 2026-12-12T17:57:43.531531969-06:00

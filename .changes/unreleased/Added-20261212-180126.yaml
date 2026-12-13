@@ -1,0 +1,3 @@
+kind: Added
+body: 'Native `aws` auth method (IAM): signs an `sts:GetCallerIdentity` request with credentials from the default AWS SDK chain. Supports `role`, `mount`, `region` (`vaultctx add --region`) and `params.header_value` for `iam_server_id_header_value`.'
+time: 2026-12-12T18:01:26.135664961-06:00
