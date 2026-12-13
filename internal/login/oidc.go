@@ -10,11 +10,16 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/vault/api"
 )
 
 const defaultOIDCPort = 8250
+
+// oidcTimeout bounds how long oidcLogin waits for the browser to complete
+// the login, e.g. when the tab is closed. A variable so tests can shorten it.
+var oidcTimeout = 5 * time.Minute
 
 type callbackResult struct {
 	secret *api.Secret
@@ -62,9 +67,15 @@ func oidcLogin(ctx context.Context, client *api.Client, mount, role string, port
 		// Providers using response_mode=form_post POST the parameters.
 		_ = r.ParseForm()
 		var res callbackResult
-		if e := r.Form.Get("error"); e != "" {
-			res.err = fmt.Errorf("OIDC provider error: %s %s", e, r.Form.Get("error_description"))
-		} else {
+		switch {
+		case r.Form.Get("error") != "":
+			res.err = fmt.Errorf("OIDC provider error: %s %s", r.Form.Get("error"), r.Form.Get("error_description"))
+		case r.Form.Get("state") == "":
+			// Not a redirect from the provider (a prefetch, reload or stray
+			// local request): reject it without ending the login.
+			http.Error(w, "missing state", http.StatusBadRequest)
+			return
+		default:
 			q := map[string][]string{
 				"state":        {r.Form.Get("state")},
 				"code":         {r.Form.Get("code")},
@@ -91,9 +102,13 @@ func oidcLogin(ctx context.Context, client *api.Client, mount, role string, port
 		fmt.Fprintf(ui.Err, "warning: could not open browser: %v\n", err)
 	}
 
+	timer := time.NewTimer(oidcTimeout)
+	defer timer.Stop()
 	select {
 	case res := <-results:
 		return res.secret, res.err
+	case <-timer.C:
+		return nil, fmt.Errorf("timed out after %s waiting for the OIDC login to complete in the browser", oidcTimeout)
 	case <-ctx.Done():
 		return nil, errors.New("OIDC login cancelled")
 	}

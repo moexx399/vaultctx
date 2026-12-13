@@ -43,7 +43,21 @@ eval "$(vaultctx shell-init bash)"     # ~/.bashrc
 vaultctx shell-init fish | source      # ~/.config/fish/config.fish
 ```
 
+PowerShell, in your `$PROFILE`:
+
+```powershell
+Invoke-Expression (& vaultctx shell-init pwsh | Out-String)
+```
+
+and apply a context manually with
+`vaultctx env --shell pwsh | Out-String | Invoke-Expression`.
+
 Without it, apply a context manually with `eval "$(vaultctx env)"`.
+
+The exported variables are `VAULTCTX_CONTEXT`, `VAULT_ADDR`, `VAULT_TOKEN`,
+`VAULT_NAMESPACE`, `VAULT_CACERT`, `VAULT_CAPATH`, `VAULT_CLIENT_CERT`,
+`VAULT_CLIENT_KEY`, `VAULT_SKIP_VERIFY` and `VAULT_TLS_SERVER_NAME`; any the
+context does not set are unset, so nothing leaks from one context to the next.
 
 Each shell keeps its own active context (`$VAULTCTX_CONTEXT`, handy in your
 prompt). New shells start in the context you most recently switched to.
@@ -82,7 +96,7 @@ vaultctx add NAME --address URL [--method M] [flags]
 vaultctx login [NAME]       log in again and cache the new token
 vaultctx logout [NAME]      revoke and forget the cached token
 vaultctx status [NAME]      show a context and its token
-vaultctx env [NAME] [--shell bash|zsh|fish]
+vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
 vaultctx shell-init SHELL
 ```
 
@@ -99,7 +113,8 @@ contexts:
   - name: prod
     address: https://vault.example.com
     namespace: admin/team-a          # Vault Enterprise / HCP
-    ca_cert: /etc/ssl/vault-ca.pem   # also: client_cert, client_key, skip_verify
+    ca_cert: /etc/ssl/vault-ca.pem   # also: ca_path, client_cert, client_key,
+                                     # tls_server_name, skip_verify
     auth:
       method: oidc
       role: engineer
@@ -130,7 +145,7 @@ contexts:
 | --- | --- |
 | `token` | prompts for a token (or `params.token`) and verifies it |
 | `userpass`, `ldap`, `okta`, `radius` | `username` + prompted password (or `params.password`); extra `params` such as `passcode` or `totp` are sent too |
-| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback` |
+| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback`; gives up if the login is not completed within 5 minutes |
 | `azure` | gets a token from the VM's managed identity, falling back to the Azure CLI (`az login`); `params` can set `subscription_id`, `resource_group_name`, `vm_name`, `vmss_name`, or `jwt`; `resource` changes the token audience |
 | anything else (`approle`, `jwt`, `kubernetes`, `github`, `cert`, ...) | writes `params` (plus `role`) to `auth/<mount>/login` |
 
@@ -142,6 +157,9 @@ Tokens are cached in `~/.config/vaultctx/tokens/<context>.json` with
 owner-only (0600) permissions, alongside the token's expiry. On switch,
 `vaultctx` verifies a cached token with Vault and logs in again if it has
 expired or been revoked; if Vault is unreachable it keeps the cached token.
+A token counts as expired slightly before its actual expiry (1 minute, or 10%
+of the token's TTL if that is shorter) so `switch`, `env` and `shell-init`
+never hand out a token that expires part-way through a command.
 `vaultctx logout` revokes the token and removes it from the cache.
 
 ## Contributing

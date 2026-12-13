@@ -15,15 +15,18 @@ var Vars = []string{
 	"VAULT_TOKEN",
 	"VAULT_NAMESPACE",
 	"VAULT_CACERT",
+	"VAULT_CAPATH",
 	"VAULT_CLIENT_CERT",
 	"VAULT_CLIENT_KEY",
 	"VAULT_SKIP_VERIFY",
+	"VAULT_TLS_SERVER_NAME",
 }
 
 // Supported shells for env output and shell-init.
 const (
-	POSIX = "sh"
-	Fish  = "fish"
+	POSIX      = "sh"
+	Fish       = "fish"
+	PowerShell = "pwsh"
 )
 
 // WriteEnv writes statements that set vars (and unset the rest of Vars) in
@@ -37,6 +40,10 @@ func WriteEnv(w io.Writer, sh string, vars map[string]string) error {
 			_, err = fmt.Fprintf(w, "set -gx %s %s;\n", k, fishQuote(v))
 		case sh == Fish:
 			_, err = fmt.Fprintf(w, "set -e %s;\n", k)
+		case sh == PowerShell && ok && v != "":
+			_, err = fmt.Fprintf(w, "$Env:%s = %s\n", k, pwshQuote(v))
+		case sh == PowerShell:
+			_, err = fmt.Fprintf(w, "Remove-Item Env:%s -ErrorAction SilentlyContinue\n", k)
 		case ok && v != "":
 			_, err = fmt.Fprintf(w, "export %s=%s;\n", k, posixQuote(v))
 		default:
@@ -57,6 +64,14 @@ func fishQuote(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
 
+// pwshQuote single-quotes s for PowerShell, where the only escape is
+// doubling the quote. PowerShell also treats the typographic single quotes
+// as quote characters, so those are doubled too.
+func pwshQuote(s string) string {
+	return "'" + strings.NewReplacer("'", "''", "\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019",
+		"\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b").Replace(s) + "'"
+}
+
 // Normalize maps a shell name to the env syntax it uses.
 func Normalize(name string) (string, error) {
 	switch name {
@@ -64,8 +79,10 @@ func Normalize(name string) (string, error) {
 		return POSIX, nil
 	case "fish":
 		return Fish, nil
+	case "pwsh", "powershell":
+		return PowerShell, nil
 	}
-	return "", fmt.Errorf("unsupported shell %q (supported: bash, zsh, fish)", name)
+	return "", fmt.Errorf("unsupported shell %q (supported: bash, zsh, fish, pwsh)", name)
 }
 
 // Init returns the shell-init script for a shell. It wraps the binary in a
@@ -76,8 +93,11 @@ func Init(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if sh == Fish {
+	switch sh {
+	case Fish:
 		return fishInit, nil
+	case PowerShell:
+		return pwshInit, nil
 	}
 	return posixInit, nil
 }
@@ -104,4 +124,27 @@ const fishInit = `function vaultctx
   return $__vaultctx_rc
 end
 command vaultctx env --shell fish | source
+`
+
+// pwshInit resolves the vaultctx executable itself because the function
+// shadows it. The env file is evaluated with Invoke-Expression rather than
+// dot-sourced, which would need a .ps1 name and be subject to the execution
+// policy.
+const pwshInit = `function vaultctx {
+  $__vaultctxExe = (Get-Command vaultctx -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $__vaultctxEnv = (New-TemporaryFile).FullName
+  $Env:VAULTCTX_ENV_FILE = $__vaultctxEnv
+  $Env:VAULTCTX_SHELL = 'pwsh'
+  try {
+    & $__vaultctxExe @args
+    $__vaultctxRc = $LASTEXITCODE
+  } finally {
+    Remove-Item Env:VAULTCTX_ENV_FILE, Env:VAULTCTX_SHELL -ErrorAction SilentlyContinue
+  }
+  $__vaultctxScript = Get-Content -Raw -LiteralPath $__vaultctxEnv -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $__vaultctxEnv -Force -ErrorAction SilentlyContinue
+  if ($__vaultctxScript) { Invoke-Expression $__vaultctxScript }
+  $global:LASTEXITCODE = $__vaultctxRc
+}
+& (Get-Command vaultctx -CommandType Application | Select-Object -First 1).Source env --shell pwsh | Out-String | Invoke-Expression
 `

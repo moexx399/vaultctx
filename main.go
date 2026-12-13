@@ -37,9 +37,9 @@ USAGE:
   vaultctx login [NAME]       log in again and cache the new token
   vaultctx logout [NAME]      revoke and forget the cached token
   vaultctx status [NAME]      show a context and its token
-  vaultctx env [NAME] [--shell bash|zsh|fish]
+  vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
                               print exports for VAULT_ADDR, VAULT_TOKEN, ...
-  vaultctx shell-init SHELL   print shell integration (bash, zsh, fish)
+  vaultctx shell-init SHELL   print shell integration (bash, zsh, fish, pwsh)
   vaultctx version            print the version
 
 Commands default to the active context: $VAULTCTX_CONTEXT if set, otherwise
@@ -472,12 +472,14 @@ func (a *app) envVars(c *store.Context) (map[string]string, error) {
 		return nil, nil
 	}
 	vars := map[string]string{
-		"VAULTCTX_CONTEXT":  c.Name,
-		"VAULT_ADDR":        c.Address,
-		"VAULT_NAMESPACE":   c.Namespace,
-		"VAULT_CACERT":      c.CACert,
-		"VAULT_CLIENT_CERT": c.ClientCert,
-		"VAULT_CLIENT_KEY":  c.ClientKey,
+		"VAULTCTX_CONTEXT":      c.Name,
+		"VAULT_ADDR":            c.Address,
+		"VAULT_NAMESPACE":       c.Namespace,
+		"VAULT_CACERT":          c.CACert,
+		"VAULT_CLIENT_CERT":     c.ClientCert,
+		"VAULT_CLIENT_KEY":      c.ClientKey,
+		"VAULT_CAPATH":          c.CAPath,
+		"VAULT_TLS_SERVER_NAME": c.TLSServerName,
 	}
 	if c.SkipVerify {
 		vars["VAULT_SKIP_VERIFY"] = "true"
@@ -534,10 +536,12 @@ func newClient(c *store.Context) (*api.Client, error) {
 	}
 	cfg.Address = c.Address
 	if err := cfg.ConfigureTLS(&api.TLSConfig{
-		CACert:     c.CACert,
-		ClientCert: c.ClientCert,
-		ClientKey:  c.ClientKey,
-		Insecure:   c.SkipVerify,
+		CACert:        c.CACert,
+		CAPath:        c.CAPath,
+		ClientCert:    c.ClientCert,
+		ClientKey:     c.ClientKey,
+		TLSServerName: c.TLSServerName,
+		Insecure:      c.SkipVerify,
 	}); err != nil {
 		return nil, err
 	}
