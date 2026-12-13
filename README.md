@@ -101,7 +101,8 @@ vaultctx -c, --current      print the current context
 vaultctx -d NAME...         delete contexts ('.' for the current one)
 vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 vaultctx add NAME --address URL [--method M] [flags]
-vaultctx login [NAME]       log in again and cache the new token
+vaultctx login [NAME] [--no-browser]
+                            log in again and cache the new token
 vaultctx logout [NAME]      revoke and forget the cached token
 vaultctx status [NAME] [--json]
                             show a context and its token
@@ -174,6 +175,9 @@ contexts:
       role: engineer
       # mount: oidc                  # defaults to the method name
       # callback_port: 8250          # must match the role's allowed_redirect_uris
+      # skip_browser: true           # print the login URL instead of opening it
+      # listen_address: localhost    # address the callback listener binds to
+      # callback_host: localhost     # host in the redirect_uri
   - name: corp
     address: https://vault.corp.example.com
     auth:
@@ -232,6 +236,26 @@ leading `@`. Quote `@` values in YAML, where a bare `@` cannot start a value.
 | anything else (`approle`, `jwt`, `kubernetes`, `github`, `cert`, ...) | writes `params` (plus `role`) to `auth/<mount>/login` |
 
 Login MFA (Vault 1.10+ `mfa_requirement`) is not supported yet.
+
+### OIDC over SSH or in containers
+
+Like the `vault` CLI's `skip_browser`, `listenaddress` and `callbackhost`
+options, `skip_browser`, `listen_address` and `callback_host` (or
+`--skip-browser`, `--listen-address`, `--callback-host` on `vaultctx add`)
+make OIDC work where no browser can be opened. `vaultctx login --no-browser`
+skips the browser for a single login. The usual setup on a remote host is to
+forward the callback port and open the printed URL in your local browser:
+
+```bash
+ssh -L 8250:localhost:8250 devbox      # then, on devbox:
+vaultctx login prod --no-browser       # open the printed URL locally
+```
+
+The redirect to `http://localhost:8250/oidc/callback` reaches the listener on
+the remote host through the tunnel. Without a tunnel, set `listen_address`
+(e.g. `0.0.0.0`) and `callback_host` to a name your browser can reach, and add
+`http://<callback_host>:<callback_port>/oidc/callback` to the role's
+`allowed_redirect_uris`.
 
 ### Token cache
 

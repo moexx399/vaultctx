@@ -36,7 +36,8 @@ USAGE:
   vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 
   vaultctx add NAME --address URL [--method M] [flags]   add a context
-  vaultctx login [NAME]       log in again and cache the new token
+  vaultctx login [NAME] [--no-browser]
+                              log in again and cache the new token
   vaultctx logout [NAME]      revoke and forget the cached token
   vaultctx status [NAME] [--json]
                               show a context and its token
@@ -121,7 +122,7 @@ func (a *app) run(ctx context.Context, args []string) error {
 	case "add":
 		return a.add(rest)
 	case "login":
-		return a.withOptionalName(rest, func(name string) error { return a.loginCmd(ctx, name) })
+		return a.login(ctx, rest)
 	case "logout":
 		return a.withOptionalName(rest, func(name string) error { return a.logout(ctx, name) })
 	case "status":
@@ -340,12 +341,44 @@ func (a *app) rename(oldName, newName string) error {
 	return nil
 }
 
-func (a *app) loginCmd(ctx context.Context, name string) error {
+// login parses `vaultctx login [NAME] [--no-browser]`.
+func (a *app) login(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("login", flag.ContinueOnError)
+	fs.SetOutput(a.errw)
+	noBrowser := fs.Bool("no-browser", false, "OIDC: print the login URL instead of opening a browser")
+	fs.Usage = func() {
+		fmt.Fprintln(a.errw, "Usage: vaultctx login [NAME] [--no-browser]")
+		fs.PrintDefaults()
+	}
+	var name string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	switch {
+	case fs.NArg() > 1, fs.NArg() == 1 && name != "":
+		return errUsage
+	case fs.NArg() == 1:
+		name = fs.Arg(0)
+	}
+	return a.loginCmd(ctx, name, *noBrowser)
+}
+
+func (a *app) loginCmd(ctx context.Context, name string, noBrowser bool) error {
 	cfg, st, c, err := a.resolve(name)
 	if err != nil {
 		return err
 	}
-	tok, err := a.ensureToken(ctx, c, true)
+	lc := *c // --no-browser applies to this login only; it is not saved.
+	if noBrowser {
+		lc.Auth.SkipBrowser = true
+	}
+	tok, err := a.ensureToken(ctx, &lc, true)
 	if err != nil {
 		return err
 	}

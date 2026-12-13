@@ -47,7 +47,7 @@ func Login(ctx context.Context, client *api.Client, a store.Auth, ui UI) (*api.S
 	case "userpass", "ldap", "okta", "radius":
 		secret, err = passwordLogin(ctx, client, mount, a.Username, data, ui)
 	case "oidc":
-		secret, err = oidcLogin(ctx, client, mount, a.Role, a.CallbackPort, data, ui)
+		secret, err = oidcLogin(ctx, client, mount, a, data, ui)
 	case "azure":
 		secret, err = azureLogin(ctx, client, mount, a.Role, a.Resource, data)
 	default:

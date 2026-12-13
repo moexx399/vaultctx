@@ -61,6 +61,13 @@ type Auth struct {
 	Params map[string]string `yaml:"params,omitempty"`
 	// CallbackPort is the local OIDC callback port (default 8250).
 	CallbackPort int `yaml:"callback_port,omitempty"`
+	// SkipBrowser prints the OIDC login URL instead of opening a browser.
+	SkipBrowser bool `yaml:"skip_browser,omitempty"`
+	// ListenAddress is the local address the OIDC callback listener binds
+	// to (default localhost).
+	ListenAddress string `yaml:"listen_address,omitempty"`
+	// CallbackHost is the host in the OIDC redirect_uri (default localhost).
+	CallbackHost string `yaml:"callback_host,omitempty"`
 	// Resource is the Azure resource to request a token for
 	// (default https://management.azure.com/).
 	Resource string `yaml:"resource,omitempty"`
