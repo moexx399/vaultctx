@@ -180,6 +180,26 @@ expanded: a bare `$VAR` or any other `$` is kept literally, so secrets
 containing `$` are sent unchanged. Write `$$` for a literal `$` where it
 would otherwise start an expansion, e.g. `$${HOME}` sends `${HOME}`.
 
+#### Reading `params` from files
+
+A `params` value starting with `@` is read from the file at that path, for
+example a Kubernetes service-account token:
+
+```yaml
+  - name: k8s
+    address: https://vault.example.com
+    auth:
+      method: kubernetes
+      role: app
+      params:
+        jwt: "@/var/run/secrets/kubernetes.io/serviceaccount/token"
+```
+
+The path undergoes `${VAR}` expansion and a leading `~` is your home
+directory; the file is read at login and trailing newlines are trimmed (its
+contents are not expanded). Start a value with `@@` to send a literal
+leading `@`. Quote `@` values in YAML, where a bare `@` cannot start a value.
+
 ### Auth methods
 
 | method | how vaultctx logs in |

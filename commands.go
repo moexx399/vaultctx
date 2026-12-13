@@ -94,7 +94,7 @@ func (a *app) add(args []string) error {
 	fs.StringVar(&c.Auth.Username, "username", "", "username for userpass, ldap, okta, radius (default: OS user)")
 	fs.IntVar(&c.Auth.CallbackPort, "callback-port", 0, "local OIDC callback port (default 8250)")
 	fs.StringVar(&c.Auth.Resource, "resource", "", "Azure token resource (default https://management.azure.com/)")
-	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login)")
+	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login,\n@PATH reads the value from a file)")
 	fs.Usage = func() {
 		fmt.Fprintln(a.errw, "Usage: vaultctx add NAME --address URL [flags]")
 		fs.PrintDefaults()
