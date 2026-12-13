@@ -221,6 +221,10 @@ expired or been revoked; if Vault is unreachable it keeps the cached token.
 A token counts as expired slightly before its actual expiry (1 minute, or 10%
 of the token's TTL if that is shorter) so `switch`, `env` and `shell-init`
 never hand out a token that expires part-way through a command.
+If the cached token is renewable and inside that margin (but not yet
+expired), `vaultctx` first renews it with `auth/token/renew-self` and updates
+the cached expiry; it only logs in again (for OIDC, a browser round-trip) if
+renewal fails or the token has reached its maximum TTL.
 `vaultctx logout` revokes the token and removes it from the cache.
 
 To keep tokens in the OS credential store instead of files, set `token_store`
