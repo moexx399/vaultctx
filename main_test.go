@@ -298,9 +298,11 @@ func TestExportEnvWritesFile(t *testing.T) {
 		`export VAULT_TOKEN='hvs.it'\''s';`,
 		"export VAULT_NAMESPACE='admin';",
 		"unset VAULT_CACERT;",
+		"unset VAULT_CAPATH;",
 		"unset VAULT_CLIENT_CERT;",
 		"unset VAULT_CLIENT_KEY;",
 		"export VAULT_SKIP_VERIFY='true';",
+		"unset VAULT_TLS_SERVER_NAME;",
 	}, "\n") + "\n"
 	if got := readFile(t, envFile); got != want {
 		t.Errorf("env file:\n%s\nwant:\n%s", got, want)

@@ -1,0 +1,3 @@
+kind: Added
+body: 'Login `params` values starting with `@` are read from a file (e.g. `jwt: "@/var/run/secrets/kubernetes.io/serviceaccount/token"`); `~` and `${VAR}` in the path are expanded and trailing newlines trimmed. `@@` escapes a literal leading `@`.'
+time: 2026-12-12T17:55:22.426996471-06:00
