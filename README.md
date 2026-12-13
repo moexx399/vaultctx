@@ -46,7 +46,9 @@ vaultctx shell-init fish | source      # ~/.config/fish/config.fish
 Without it, apply a context manually with `eval "$(vaultctx env)"`.
 
 Each shell keeps its own active context (`$VAULTCTX_CONTEXT`, handy in your
-prompt). New shells start in the context you most recently switched to.
+prompt) and its own previous context for `vaultctx -` (`$VAULTCTX_PREVIOUS`).
+New shells start in the context you most recently switched to, and their
+`vaultctx -` goes to the context last switched away from in any shell.
 
 ### tmux popup
 
