@@ -24,6 +24,18 @@ jobs:
           version: "~> v2.19"
           args: check
 
+  govulncheck:
+    # Fails on vulnerabilities reachable from our code in dependencies. Uses
+    # the latest stable Go so the report covers modules rather than the
+    # minimum Go version pinned by go.mod's `go` line.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: stable
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   changelog:
     # Every PR must add a changie fragment (`changie new`), unless labelled
     # skip-changelog (e.g. CI-only or docs typo changes). Dependabot PRs get

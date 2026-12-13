@@ -5,6 +5,7 @@
 ```bash
 go test -race -cover ./...
 go vet ./...
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...   # CI fails on reachable vulnerabilities
 ```
 
 To try changes against a real server, start `vault server -dev` and point a

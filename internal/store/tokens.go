@@ -17,6 +17,9 @@ type Token struct {
 	// scale the expiry margin for short TTLs and is zero in token files
 	// written by older versions.
 	IssuedAt time.Time `json:"issued_at,omitzero"`
+	// Renewable reports whether Vault allows renewing the token with
+	// auth/token/renew-self. False in token files written by older versions.
+	Renewable bool `json:"renewable,omitempty"`
 }
 
 // MaxExpiryMargin is the longest safety margin before expiry at which a
@@ -48,6 +51,12 @@ func (t *Token) Expired(now time.Time) bool {
 		return false
 	}
 	return !now.Before(t.ExpiresAt.Add(-t.Margin()))
+}
+
+// PastExpiry reports whether the token has actually expired at now,
+// ignoring the safety margin.
+func (t *Token) PastExpiry(now time.Time) bool {
+	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)
 }
 
 // NewToken builds a Token from an id and a TTL (0 means no expiry).
