@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`vaultctx -d` validates every name (and ignores duplicates) before deleting anything, and rename moves the cached token before saving the config, restoring it if the save fails, so failures no longer leave config and token cache out of sync.'
-time: 2026-12-12T17:54:53.675866701-06:00

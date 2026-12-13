@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'Login `params` now expand only the documented `${VAR}` form: a bare `$VAR` or other `$` is kept literally (so secrets containing `$` are no longer mangled), and `$$` is a literal `$`.'
-time: 2026-12-12T17:54:26.63470459-06:00

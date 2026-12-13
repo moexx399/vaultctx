@@ -1,3 +1,0 @@
-kind: Dependencies
-body: 'build(deps): bump goreleaser/goreleaser-action from 6.4.0 to 7.3.0'
-time: 2026-12-13T00:17:43.563779308Z

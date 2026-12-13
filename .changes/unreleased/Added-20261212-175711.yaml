@@ -1,3 +1,0 @@
-kind: Added
-body: '`vaultctx exec NAME -- CMD [ARGS...]` runs a single command with a context''s environment, logging in if needed, without switching contexts, and exits with the command''s status. `exec` is now a reserved context name.'
-time: 2026-12-12T17:57:11.391696605-06:00

@@ -1,3 +1,0 @@
-kind: Added
-body: Renewable cached tokens close to expiry are renewed with auth/token/renew-self before falling back to a full login.
-time: 2026-12-12T17:56:06.879779215-06:00

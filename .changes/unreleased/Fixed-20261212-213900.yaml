@@ -1,3 +1,0 @@
-kind: Fixed
-body: Expand a leading "~" in ca_cert, client_cert, client_key and ca_path when exporting the environment, and expand it in --ca-path
-time: 2026-12-12T21:39:00.000000-06:00

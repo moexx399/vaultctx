@@ -1,3 +1,0 @@
-kind: Fixed
-body: Contexts can set `ca_path` and `tls_server_name` (`--ca-path`, `--tls-server-name` on `vaultctx add`); `VAULT_CAPATH` and `VAULT_TLS_SERVER_NAME` are now exported for them and unset otherwise, so they no longer leak across contexts.
-time: 2026-12-12T17:55:56.042870086-06:00

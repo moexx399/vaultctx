@@ -1,3 +1,0 @@
-kind: Fixed
-body: '`vaultctx add` accepts the context name after the flags, `~` in `--ca-cert`/`--client-cert`/`--client-key` and the matching config fields expands to the home directory, and `vaultctx -d .` with no current context reports "no current context".'
-time: 2026-12-12T17:54:53.866460591-06:00

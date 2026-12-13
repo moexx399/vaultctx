@@ -1,3 +1,0 @@
-kind: Security
-body: Update golang.org/x/net to v0.65.0 and golang.org/x/text to v0.45.0 to fix vulnerabilities reachable through Azure IMDS login HTTP requests (GO-2026-5026, GO-2026-5970, GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6612, GO-2026-6617, GO-2026-7051)
-time: 2026-12-12T17:54:41.936987847-06:00
