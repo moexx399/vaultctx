@@ -1,0 +1,3 @@
+kind: Added
+body: 'Optional OS keychain token storage: set token_store: keychain in config.yaml to cache tokens in the macOS Keychain, Windows Credential Manager or Linux Secret Service instead of files.'
+time: 2026-12-12T17:59:30.486579433-06:00
