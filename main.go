@@ -594,10 +594,10 @@ func (a *app) envVars(c *store.Context) (map[string]string, error) {
 		"VAULTCTX_CONTEXT":      c.Name,
 		"VAULT_ADDR":            c.Address,
 		"VAULT_NAMESPACE":       c.Namespace,
-		"VAULT_CACERT":          c.CACert,
-		"VAULT_CLIENT_CERT":     c.ClientCert,
-		"VAULT_CLIENT_KEY":      c.ClientKey,
-		"VAULT_CAPATH":          c.CAPath,
+		"VAULT_CACERT":          expandHome(c.CACert),
+		"VAULT_CLIENT_CERT":     expandHome(c.ClientCert),
+		"VAULT_CLIENT_KEY":      expandHome(c.ClientKey),
+		"VAULT_CAPATH":          expandHome(c.CAPath),
 		"VAULT_TLS_SERVER_NAME": c.TLSServerName,
 	}
 	if c.SkipVerify {
@@ -655,11 +655,11 @@ func newClient(c *store.Context) (*api.Client, error) {
 	}
 	cfg.Address = c.Address
 	if err := cfg.ConfigureTLS(&api.TLSConfig{
-		CACert:     expandHome(c.CACert),
-		ClientCert: expandHome(c.ClientCert),
-		ClientKey:  expandHome(c.ClientKey),
-		Insecure:   c.SkipVerify,
-		CAPath:        c.CAPath,
+		CACert:        expandHome(c.CACert),
+		ClientCert:    expandHome(c.ClientCert),
+		ClientKey:     expandHome(c.ClientKey),
+		Insecure:      c.SkipVerify,
+		CAPath:        expandHome(c.CAPath),
 		TLSServerName: c.TLSServerName,
 	}); err != nil {
 		return nil, err
