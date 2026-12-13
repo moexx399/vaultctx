@@ -130,6 +130,7 @@ func (a *app) add(args []string) error {
 	c.CACert = expandHome(c.CACert)
 	c.ClientCert = expandHome(c.ClientCert)
 	c.ClientKey = expandHome(c.ClientKey)
+	c.CAPath = expandHome(c.CAPath)
 	if err := c.Validate(); err != nil {
 		return err
 	}
