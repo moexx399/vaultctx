@@ -83,8 +83,10 @@ func (a *app) add(args []string) error {
 	fs.StringVar(&c.Address, "address", "", "Vault address, e.g. https://vault.example.com:8200 (required)")
 	fs.StringVar(&c.Namespace, "namespace", "", "Vault Enterprise namespace")
 	fs.StringVar(&c.CACert, "ca-cert", "", "path to a PEM CA certificate")
+	fs.StringVar(&c.CAPath, "ca-path", "", "path to a directory of PEM CA certificates")
 	fs.StringVar(&c.ClientCert, "client-cert", "", "path to a PEM client certificate")
 	fs.StringVar(&c.ClientKey, "client-key", "", "path to a PEM client key")
+	fs.StringVar(&c.TLSServerName, "tls-server-name", "", "TLS server name (SNI) to use when connecting")
 	fs.BoolVar(&c.SkipVerify, "skip-verify", false, "disable TLS verification (insecure)")
 	fs.StringVar(&c.Auth.Method, "method", "token", "auth method: token, userpass, ldap, okta, radius, oidc, azure, or any other\n(other methods write --param values and --role to auth/<mount>/login)")
 	fs.StringVar(&c.Auth.Mount, "mount", "", "auth mount path (default: the method name)")
@@ -150,7 +152,7 @@ func (a *app) add(args []string) error {
 func (a *app) env(args []string) error {
 	fs := flag.NewFlagSet("env", flag.ContinueOnError)
 	fs.SetOutput(a.errw)
-	shellName := fs.String("shell", "", "output syntax: bash, zsh, or fish (default bash/zsh)")
+	shellName := fs.String("shell", "", "output syntax: bash, zsh, fish, or pwsh (default bash/zsh)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

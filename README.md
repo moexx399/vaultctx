@@ -43,7 +43,21 @@ eval "$(vaultctx shell-init bash)"     # ~/.bashrc
 vaultctx shell-init fish | source      # ~/.config/fish/config.fish
 ```
 
+PowerShell, in your `$PROFILE`:
+
+```powershell
+Invoke-Expression (& vaultctx shell-init pwsh | Out-String)
+```
+
+and apply a context manually with
+`vaultctx env --shell pwsh | Out-String | Invoke-Expression`.
+
 Without it, apply a context manually with `eval "$(vaultctx env)"`.
+
+The exported variables are `VAULTCTX_CONTEXT`, `VAULT_ADDR`, `VAULT_TOKEN`,
+`VAULT_NAMESPACE`, `VAULT_CACERT`, `VAULT_CAPATH`, `VAULT_CLIENT_CERT`,
+`VAULT_CLIENT_KEY`, `VAULT_SKIP_VERIFY` and `VAULT_TLS_SERVER_NAME`; any the
+context does not set are unset, so nothing leaks from one context to the next.
 
 Each shell keeps its own active context (`$VAULTCTX_CONTEXT`, handy in your
 prompt). New shells start in the context you most recently switched to.
@@ -81,12 +95,41 @@ vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 vaultctx add NAME --address URL [--method M] [flags]
 vaultctx login [NAME]       log in again and cache the new token
 vaultctx logout [NAME]      revoke and forget the cached token
-vaultctx status [NAME]      show a context and its token
+vaultctx status [NAME] [--json]
+                            show a context and its token
 vaultctx env [NAME] [--shell bash|zsh|fish]
 vaultctx shell-init SHELL
 ```
 
 Set `VAULTCTX_IGNORE_FZF=1` to disable the fzf picker.
+
+`vaultctx status --json` prints the same information as a JSON object for
+prompts, dashboards and scripts:
+
+```json
+{
+  "context": "prod",
+  "address": "https://vault.example.com",
+  "namespace": "admin/team-a",
+  "auth": { "method": "oidc", "mount": "oidc", "role": "engineer" },
+  "token": {
+    "state": "valid",
+    "expires_at": "2026-01-02T15:04:05Z",
+    "ttl_seconds": 2700,
+    "display_name": "oidc-jdoe",
+    "policies": ["default", "engineer"],
+    "error": null
+  }
+}
+```
+
+`token.state` is `none` (no cached token, or it expired), `valid` (Vault
+accepted it), or `unverified` (cached, but the lookup failed: `error` says
+why, and `expires_at`/`ttl_seconds` come from the cache). `expires_at` is
+`null` for tokens that never expire (`ttl_seconds` is then `0`); both are
+`null` when there is no token. Like the text output, the command exits 0
+whatever the token state, so check `.token.state`, e.g.
+`vaultctx status --json | jq -e '.token.state == "valid"'`.
 
 ## Configuration
 
@@ -103,7 +146,8 @@ contexts:
   - name: prod
     address: https://vault.example.com
     namespace: admin/team-a          # Vault Enterprise / HCP
-    ca_cert: /etc/ssl/vault-ca.pem   # also: client_cert, client_key, skip_verify
+    ca_cert: /etc/ssl/vault-ca.pem   # also: ca_path, client_cert, client_key,
+                                     # tls_server_name, skip_verify
     auth:
       method: oidc
       role: engineer
@@ -134,7 +178,7 @@ contexts:
 | --- | --- |
 | `token` | prompts for a token (or `params.token`) and verifies it |
 | `userpass`, `ldap`, `okta`, `radius` | `username` + prompted password (or `params.password`); extra `params` such as `passcode` or `totp` are sent too |
-| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback` |
+| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback`; gives up if the login is not completed within 5 minutes |
 | `azure` | gets a token from the VM's managed identity, falling back to the Azure CLI (`az login`); `params` can set `subscription_id`, `resource_group_name`, `vm_name`, `vmss_name`, or `jwt`; `resource` changes the token audience |
 | anything else (`approle`, `jwt`, `kubernetes`, `github`, `cert`, ...) | writes `params` (plus `role`) to `auth/<mount>/login` |
 
@@ -146,7 +190,29 @@ Tokens are cached in `~/.config/vaultctx/tokens/<context>.json` with
 owner-only (0600) permissions, alongside the token's expiry. On switch,
 `vaultctx` verifies a cached token with Vault and logs in again if it has
 expired or been revoked; if Vault is unreachable it keeps the cached token.
+A token counts as expired slightly before its actual expiry (1 minute, or 10%
+of the token's TTL if that is shorter) so `switch`, `env` and `shell-init`
+never hand out a token that expires part-way through a command.
 `vaultctx logout` revokes the token and removes it from the cache.
+
+To keep tokens in the OS credential store instead of files, set `token_store`
+at the top level of `config.yaml`:
+
+```yaml
+token_store: keychain   # or "file" (the default)
+contexts:
+  - name: dev
+    ...
+```
+
+`keychain` uses the macOS Keychain, the Windows Credential Manager, or on
+Linux the freedesktop Secret Service over D-Bus, so a provider such as GNOME
+Keyring or KWallet must be running and unlocked (headless servers usually have
+none; keep `file` there). Tokens are stored under the service `vaultctx` with
+the account `<vaultctx home>/<context>`. Switching backends does not migrate
+existing tokens; `vaultctx` simply logs in again the next time each context
+needs a token. Run `vaultctx logout` for each context first if you want the old
+backend cleaned up.
 
 ## Contributing
 
