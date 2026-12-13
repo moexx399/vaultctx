@@ -21,7 +21,10 @@ var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Config is the user-editable list of contexts (config.yaml).
 type Config struct {
-	Contexts []Context `yaml:"contexts"`
+	// TokenStore selects where tokens are cached: "file" (default) or
+	// "keychain" for the OS credential store.
+	TokenStore string    `yaml:"token_store,omitempty"`
+	Contexts   []Context `yaml:"contexts"`
 }
 
 // Context describes one Vault server and how to log in to it.
@@ -121,6 +124,9 @@ type State struct {
 // Store is the vaultctx home directory.
 type Store struct {
 	Dir string
+	// Tokens is the token cache backend. When nil it is chosen from
+	// token_store in config.yaml on first use.
+	Tokens TokenStore
 }
 
 // Default returns the store at $VAULTCTX_HOME, $XDG_CONFIG_HOME/vaultctx,
@@ -149,6 +155,11 @@ func (s *Store) LoadConfig() (*Config, error) {
 	var cfg Config
 	if err := readYAML(s.ConfigPath(), &cfg); err != nil {
 		return nil, err
+	}
+	switch cfg.TokenStore {
+	case "", TokenStoreFile, TokenStoreKeychain:
+	default:
+		return nil, fmt.Errorf("%s: unknown token_store %q (want file or keychain)", s.ConfigPath(), cfg.TokenStore)
 	}
 	seen := map[string]bool{}
 	for _, c := range cfg.Contexts {
