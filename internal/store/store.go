@@ -53,8 +53,10 @@ type Auth struct {
 	Mount    string `yaml:"mount,omitempty"`
 	Role     string `yaml:"role,omitempty"`
 	Username string `yaml:"username,omitempty"`
-	// Params are extra login fields sent to Vault. Values undergo
-	// environment variable expansion, e.g. secret_id: ${APPROLE_SECRET_ID}.
+	// Params are extra login fields sent to Vault. ${VAR} in a value is
+	// replaced with the environment variable VAR at login, e.g.
+	// secret_id: ${APPROLE_SECRET_ID}; $$ is a literal $ and any other $ is
+	// kept as is.
 	Params map[string]string `yaml:"params,omitempty"`
 	// CallbackPort is the local OIDC callback port (default 8250).
 	CallbackPort int `yaml:"callback_port,omitempty"`

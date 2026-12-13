@@ -172,6 +172,14 @@ contexts:
         secret_id: ${APPROLE_SECRET_ID}   # ${VAR} is expanded at login
 ```
 
+#### Environment variables in `params`
+
+At login, `${VAR}` in a `params` value is replaced with the value of the
+environment variable `VAR` (empty if unset). Only the braced form is
+expanded: a bare `$VAR` or any other `$` is kept literally, so secrets
+containing `$` are sent unchanged. Write `$$` for a literal `$` where it
+would otherwise start an expansion, e.g. `$${HOME}` sends `${HOME}`.
+
 ### Auth methods
 
 | method | how vaultctx logs in |
