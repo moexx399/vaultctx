@@ -42,7 +42,7 @@ USAGE:
   vaultctx logout [NAME]      revoke and forget the cached token
   vaultctx status [NAME] [--json]
                               show a context and its token
-  vaultctx env [NAME] [--shell bash|zsh|fish]
+  vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
                               print exports for VAULT_ADDR, VAULT_TOKEN, ...
   vaultctx exec NAME -- CMD [ARGS...]
                               run CMD with NAME's environment, logging in if

@@ -1,4 +1,19 @@
-# vaultctx
+<p align="center">
+  <img src="docs/logo.svg" width="128" height="128" alt="vaultctx logo: a vault door between two switching arrows">
+</p>
+
+<h1 align="center">vaultctx</h1>
+
+<p align="center">
+  <strong>Fast context switching for HashiCorp Vault, like <a href="https://github.com/ahmetb/kubectx">kubectx</a> for Kubernetes.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/moexx399/vaultctx/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/moexx399/vaultctx/ci.yml?branch=main&label=ci" alt="CI status"></a>
+  <a href="https://github.com/moexx399/vaultctx/releases/latest"><img src="https://img.shields.io/github/v/release/moexx399/vaultctx?sort=semver" alt="Latest release"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/moexx399/vaultctx" alt="Go version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/moexx399/vaultctx" alt="License: Apache-2.0"></a>
+</p>
 
 `vaultctx` switches between HashiCorp Vault servers the way
 [kubectx](https://github.com/ahmetb/kubectx) switches Kubernetes clusters.
@@ -18,6 +33,40 @@ $ vault kv get secret/app        # uses prod's address and token
 $ vaultctx -                     # back to dev, cached token reused
 Switched to context "dev".
 ```
+
+## Features
+
+- **One command to switch** address, namespace, TLS settings and token, for the
+  `vault` CLI, Terraform, SDKs and anything else that reads `VAULT_*`.
+- **Logs in for you:** token, userpass, LDAP, Okta, RADIUS, OIDC (including
+  headless over SSH), Azure managed identity, AWS IAM, and any other method
+  through `auth/<mount>/login` (AppRole, JWT, Kubernetes, ...).
+- **Per-context token cache.** Tokens are checked against Vault and renewed
+  before they expire. They're stored in files (0600) or in the OS keychain.
+- **Per-shell contexts:** each terminal keeps its own current and previous
+  context, and `vaultctx -` flips back.
+- **No leaks between contexts:** every `VAULT_*` variable a context doesn't set
+  is unset.
+- **`vaultctx exec`** runs one command in another context without switching.
+- **Scriptable:** `vaultctx status --json`, `vaultctx -c` for prompts and tmux.
+- **fzf picker**, `vaultctx edit` with validation, and safe concurrent use
+  (file locking).
+- **Shells:** bash, zsh, fish and PowerShell, on Linux, macOS and Windows
+  (amd64 and arm64).
+
+## Contents
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Shell integration](#shell-integration)
+- [Usage](#usage)
+- [Configuration](#configuration)
+  - [Auth methods](#auth-methods)
+  - [OIDC over SSH or in containers](#oidc-over-ssh-or-in-containers)
+  - [Token cache](#token-cache)
+- [How it works](#how-it-works)
+- [Related](#related)
+- [Contributing](#contributing)
 
 ## Install
 
@@ -45,6 +94,23 @@ workflow:
 
 ```bash
 gh attestation verify vaultctx_<version>_<os>_<arch>.tar.gz -R moexx399/vaultctx
+```
+
+## Quick start
+
+```bash
+# 1. Hook vaultctx into your shell (see below for fish and PowerShell)
+echo 'eval "$(vaultctx shell-init zsh)"' >> ~/.zshrc && exec zsh
+
+# 2. Add a context or two
+vaultctx add dev  --address http://127.0.0.1:8200
+vaultctx add prod --address https://vault.example.com --method oidc --role engineer
+
+# 3. Switch; vaultctx logs in the first time and reuses the token after that
+vaultctx dev        # prompts for a token (the default auth method)
+vaultctx prod       # opens the browser for OIDC
+vault token lookup  # runs against prod
+vaultctx -          # back to dev, no login needed
 ```
 
 ## Shell integration
@@ -118,9 +184,10 @@ vaultctx login [NAME] [--no-browser]
 vaultctx logout [NAME]      revoke and forget the cached token
 vaultctx status [NAME] [--json]
                             show a context and its token
-vaultctx env [NAME] [--shell bash|zsh|fish]
+vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
 vaultctx exec NAME -- CMD [ARGS...]
-vaultctx shell-init SHELL
+vaultctx shell-init SHELL   (bash, zsh, fish, pwsh)
+vaultctx version
 ```
 
 `vaultctx exec` runs one command against another context without switching:
@@ -324,6 +391,34 @@ Commands that change the config, state or token cache take an advisory lock
 on `.lock` in the same directory, so concurrent `vaultctx` runs (two
 terminals, a tmux popup) do not overwrite each other. The lock is not held
 while you log in, so a slow browser login does not block other shells.
+
+## How it works
+
+A program can't change its parent shell's environment, so `vaultctx` works with
+a small shell function, installed by `shell-init`:
+
+1. The function runs the real `vaultctx` binary with `VAULTCTX_ENV_FILE` set to
+   a temporary file and `VAULTCTX_SHELL` set to your shell.
+2. When a command changes the context (switch, rename, delete, edit), the
+   binary writes `export`/`unset` statements (or `set -gx`, or `$Env:` for
+   PowerShell) into that file.
+3. The function sources the file and deletes it, so the change applies to the
+   shell you're in.
+
+Everything lives in one directory: `$VAULTCTX_HOME`, otherwise
+`$XDG_CONFIG_HOME/vaultctx`, otherwise `~/.config/vaultctx`.
+
+| Path | Contents |
+| --- | --- |
+| `config.yaml` | Your contexts (and `token_store`). Edit with `vaultctx edit` or by hand |
+| `state.yaml` | The last context switched to and the one before it, used by new shells |
+| `tokens/<context>.json` | Cached tokens and their expiry (0600), unless `token_store: keychain` |
+| `.lock` | Advisory lock held briefly while config, state or tokens are written |
+
+## Related
+
+- [vaultui](https://github.com/moexx399/vaultui): a terminal UI for Vault built
+  on vaultctx contexts and cached tokens.
 
 ## Contributing
 
