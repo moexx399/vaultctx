@@ -15,7 +15,7 @@ import (
 )
 
 // Reserved names cannot be used for contexts because they are subcommands.
-var Reserved = []string{"add", "login", "logout", "status", "env", "shell-init", "version", "help"}
+var Reserved = []string{"add", "login", "logout", "status", "env", "exec", "shell-init", "version", "help"}
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 

@@ -106,8 +106,21 @@ vaultctx logout [NAME]      revoke and forget the cached token
 vaultctx status [NAME] [--json]
                             show a context and its token
 vaultctx env [NAME] [--shell bash|zsh|fish]
+vaultctx exec NAME -- CMD [ARGS...]
 vaultctx shell-init SHELL
 ```
+
+`vaultctx exec` runs one command against another context without switching:
+
+```console
+$ vaultctx exec prod -- vault kv get secret/app
+```
+
+It logs in to `prod` if it has no valid token, runs the command with
+`prod`'s `VAULT_*` environment (replacing the current shell's, and dropping
+overrides such as `VAULT_AGENT_ADDR` and `VAULT_CAPATH`), leaves the
+current and previous contexts unchanged, and exits with the command's exit
+status.
 
 Set `VAULTCTX_IGNORE_FZF=1` to disable the fzf picker.
 

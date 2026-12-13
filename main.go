@@ -42,6 +42,9 @@ USAGE:
                               show a context and its token
   vaultctx env [NAME] [--shell bash|zsh|fish]
                               print exports for VAULT_ADDR, VAULT_TOKEN, ...
+  vaultctx exec NAME -- CMD [ARGS...]
+                              run CMD with NAME's environment, logging in if
+                              needed, without switching; exits with CMD's status
   vaultctx shell-init SHELL   print shell integration (bash, zsh, fish, pwsh)
   vaultctx version            print the version
 
@@ -56,6 +59,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err := run(ctx, os.Args[1:])
 	stop()
+	var exitErr *exitCodeError
+	if errors.As(err, &exitErr) {
+		os.Exit(exitErr.code)
+	}
 	if errors.Is(err, errUsage) {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -121,6 +128,8 @@ func (a *app) run(ctx context.Context, args []string) error {
 		return a.statusCmd(ctx, rest)
 	case "env":
 		return a.env(rest)
+	case "exec":
+		return a.execCmd(ctx, rest)
 	case "shell-init":
 		if len(rest) != 1 {
 			return errUsage
@@ -674,14 +683,18 @@ func (a *app) exportEnv(c *store.Context) error {
 	return f.Close()
 }
 
+// vaultClientEnv lists the variables the Vault API client reads that would
+// override a context's settings.
+var vaultClientEnv = []string{
+	"VAULT_ADDR", "VAULT_AGENT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE",
+	"VAULT_CACERT", "VAULT_CAPATH", "VAULT_CLIENT_CERT", "VAULT_CLIENT_KEY",
+	"VAULT_SKIP_VERIFY", "VAULT_TLS_SERVER_NAME", "VAULT_WRAP_TTL",
+}
+
 // newClient builds a Vault client from the context alone, ignoring VAULT_*
 // variables a previously active context exported into this environment.
 func newClient(c *store.Context) (*api.Client, error) {
-	for _, k := range []string{
-		"VAULT_ADDR", "VAULT_AGENT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE",
-		"VAULT_CACERT", "VAULT_CAPATH", "VAULT_CLIENT_CERT", "VAULT_CLIENT_KEY",
-		"VAULT_SKIP_VERIFY", "VAULT_TLS_SERVER_NAME", "VAULT_WRAP_TTL",
-	} {
+	for _, k := range vaultClientEnv {
 		os.Unsetenv(k)
 	}
 	cfg := api.DefaultConfig()
