@@ -37,9 +37,9 @@ USAGE:
   vaultctx login [NAME]       log in again and cache the new token
   vaultctx logout [NAME]      revoke and forget the cached token
   vaultctx status [NAME]      show a context and its token
-  vaultctx env [NAME] [--shell bash|zsh|fish]
+  vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
                               print exports for VAULT_ADDR, VAULT_TOKEN, ...
-  vaultctx shell-init SHELL   print shell integration (bash, zsh, fish)
+  vaultctx shell-init SHELL   print shell integration (bash, zsh, fish, pwsh)
   vaultctx version            print the version
 
 Commands default to the active context: $VAULTCTX_CONTEXT if set, otherwise

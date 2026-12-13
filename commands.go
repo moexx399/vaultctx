@@ -135,7 +135,7 @@ func (a *app) add(args []string) error {
 func (a *app) env(args []string) error {
 	fs := flag.NewFlagSet("env", flag.ContinueOnError)
 	fs.SetOutput(a.errw)
-	shellName := fs.String("shell", "", "output syntax: bash, zsh, or fish (default bash/zsh)")
+	shellName := fs.String("shell", "", "output syntax: bash, zsh, fish, or pwsh (default bash/zsh)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

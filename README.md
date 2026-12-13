@@ -43,6 +43,15 @@ eval "$(vaultctx shell-init bash)"     # ~/.bashrc
 vaultctx shell-init fish | source      # ~/.config/fish/config.fish
 ```
 
+PowerShell, in your `$PROFILE`:
+
+```powershell
+Invoke-Expression (& vaultctx shell-init pwsh | Out-String)
+```
+
+and apply a context manually with
+`vaultctx env --shell pwsh | Out-String | Invoke-Expression`.
+
 Without it, apply a context manually with `eval "$(vaultctx env)"`.
 
 Each shell keeps its own active context (`$VAULTCTX_CONTEXT`, handy in your
@@ -82,7 +91,7 @@ vaultctx add NAME --address URL [--method M] [flags]
 vaultctx login [NAME]       log in again and cache the new token
 vaultctx logout [NAME]      revoke and forget the cached token
 vaultctx status [NAME]      show a context and its token
-vaultctx env [NAME] [--shell bash|zsh|fish]
+vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
 vaultctx shell-init SHELL
 ```
 
