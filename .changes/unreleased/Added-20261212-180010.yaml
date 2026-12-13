@@ -1,0 +1,3 @@
+kind: Added
+body: '`vaultctx edit` opens config.yaml in `$VISUAL`/`$EDITOR` and saves it only if it validates, offering to re-edit on errors. `edit` is now a reserved context name.'
+time: 2026-12-12T18:00:10.350621041-06:00

@@ -15,7 +15,7 @@ import (
 )
 
 // Reserved names cannot be used for contexts because they are subcommands.
-var Reserved = []string{"add", "login", "logout", "status", "env", "exec", "shell-init", "version", "help"}
+var Reserved = []string{"add", "edit", "login", "logout", "status", "env", "exec", "shell-init", "version", "help"}
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
@@ -162,22 +162,39 @@ func (s *Store) statePath() string { return filepath.Join(s.Dir, "state.yaml") }
 
 // LoadConfig reads config.yaml; a missing file yields an empty config.
 func (s *Store) LoadConfig() (*Config, error) {
-	var cfg Config
-	if err := readYAML(s.ConfigPath(), &cfg); err != nil {
+	data, err := os.ReadFile(s.ConfigPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return &Config{}, nil
+	}
+	if err != nil {
 		return nil, err
+	}
+	cfg, err := ParseConfig(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", s.ConfigPath(), err)
+	}
+	return cfg, nil
+}
+
+// ParseConfig parses and validates config.yaml content. Empty input yields
+// an empty config.
+func ParseConfig(data []byte) (*Config, error) {
+	var cfg Config
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
 	}
 	switch cfg.TokenStore {
 	case "", TokenStoreFile, TokenStoreKeychain:
 	default:
-		return nil, fmt.Errorf("%s: unknown token_store %q (want file or keychain)", s.ConfigPath(), cfg.TokenStore)
+		return nil, fmt.Errorf("unknown token_store %q (want file or keychain)", cfg.TokenStore)
 	}
 	seen := map[string]bool{}
 	for _, c := range cfg.Contexts {
 		if err := c.Validate(); err != nil {
-			return nil, fmt.Errorf("%s: %w", s.ConfigPath(), err)
+			return nil, err
 		}
 		if seen[c.Name] {
-			return nil, fmt.Errorf("%s: duplicate context %q", s.ConfigPath(), c.Name)
+			return nil, fmt.Errorf("duplicate context %q", c.Name)
 		}
 		seen[c.Name] = true
 	}
@@ -186,6 +203,10 @@ func (s *Store) LoadConfig() (*Config, error) {
 
 // SaveConfig writes config.yaml.
 func (s *Store) SaveConfig(cfg *Config) error { return s.writeYAML(s.ConfigPath(), cfg) }
+
+// SaveConfigData atomically replaces config.yaml with data as is, keeping
+// comments and formatting. Callers should validate it with ParseConfig.
+func (s *Store) SaveConfigData(data []byte) error { return writeFileAtomic(s.ConfigPath(), data) }
 
 // LoadState reads state.yaml; a missing file yields an empty state.
 func (s *Store) LoadState() (*State, error) {

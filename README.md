@@ -101,6 +101,7 @@ vaultctx -c, --current      print the current context
 vaultctx -d NAME...         delete contexts ('.' for the current one)
 vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 vaultctx add NAME --address URL [--method M] [flags]
+vaultctx edit               edit config.yaml in $VISUAL/$EDITOR, with validation
 vaultctx login [NAME] [--no-browser]
                             log in again and cache the new token
 vaultctx logout [NAME]      revoke and forget the cached token
@@ -158,10 +159,15 @@ whatever the token state, so check `.token.state`, e.g.
 Contexts live in `~/.config/vaultctx/config.yaml` (or
 `$XDG_CONFIG_HOME/vaultctx`, or `$VAULTCTX_HOME`). Add them with
 `vaultctx add` (the name may come before or after the flags, e.g.
-`vaultctx add --address https://vault.example.com prod`) or edit the file
-directly. A leading `~` in `ca_cert`, `client_cert` and `client_key` (or the
-`--ca-cert`, `--client-cert` and `--client-key` flags) means your home
-directory:
+`vaultctx add --address https://vault.example.com prod`), or run
+`vaultctx edit`: it opens a copy of the file
+(or a commented template if there's no file yet) in `$VISUAL`, `$EDITOR`, or
+`vi` (`notepad` on Windows), and replaces `config.yaml` only if the result
+parses and validates. If it doesn't, you see the error and are asked whether
+to edit again (in a terminal); otherwise the command fails and the file
+stays as it was. Comments and formatting are kept. You can also edit the
+file directly. A leading `~` in `ca_cert`, `client_cert`, `client_key` and
+`ca_path` (or the matching flags) means your home directory:
 
 ```yaml
 contexts:

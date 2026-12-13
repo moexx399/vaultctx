@@ -36,6 +36,7 @@ USAGE:
   vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 
   vaultctx add NAME --address URL [--method M] [flags]   add a context
+  vaultctx edit               edit config.yaml in $VISUAL/$EDITOR, with validation
   vaultctx login [NAME] [--no-browser]
                               log in again and cache the new token
   vaultctx logout [NAME]      revoke and forget the cached token
@@ -121,6 +122,8 @@ func (a *app) run(ctx context.Context, args []string) error {
 		return a.delete(rest)
 	case "add":
 		return a.add(rest)
+	case "edit":
+		return a.edit(ctx, rest)
 	case "login":
 		return a.login(ctx, rest)
 	case "logout":
