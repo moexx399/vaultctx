@@ -15,25 +15,32 @@ import (
 )
 
 // Reserved names cannot be used for contexts because they are subcommands.
-var Reserved = []string{"add", "login", "logout", "status", "env", "shell-init", "version", "help"}
+var Reserved = []string{"add", "login", "logout", "status", "env", "exec", "shell-init", "version", "help"}
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Config is the user-editable list of contexts (config.yaml).
 type Config struct {
-	Contexts []Context `yaml:"contexts"`
+	// TokenStore selects where tokens are cached: "file" (default) or
+	// "keychain" for the OS credential store.
+	TokenStore string    `yaml:"token_store,omitempty"`
+	Contexts   []Context `yaml:"contexts"`
 }
 
 // Context describes one Vault server and how to log in to it.
 type Context struct {
-	Name       string `yaml:"name"`
-	Address    string `yaml:"address"`
-	Namespace  string `yaml:"namespace,omitempty"`
-	CACert     string `yaml:"ca_cert,omitempty"`
+	Name      string `yaml:"name"`
+	Address   string `yaml:"address"`
+	Namespace string `yaml:"namespace,omitempty"`
+	CACert    string `yaml:"ca_cert,omitempty"`
+	// CAPath is a directory of PEM CA certificates.
+	CAPath     string `yaml:"ca_path,omitempty"`
 	ClientCert string `yaml:"client_cert,omitempty"`
 	ClientKey  string `yaml:"client_key,omitempty"`
-	SkipVerify bool   `yaml:"skip_verify,omitempty"`
-	Auth       Auth   `yaml:"auth"`
+	// TLSServerName is the SNI host name to use when connecting via TLS.
+	TLSServerName string `yaml:"tls_server_name,omitempty"`
+	SkipVerify    bool   `yaml:"skip_verify,omitempty"`
+	Auth          Auth   `yaml:"auth"`
 }
 
 // Auth selects the auth method used by `vaultctx login`.
@@ -46,8 +53,11 @@ type Auth struct {
 	Mount    string `yaml:"mount,omitempty"`
 	Role     string `yaml:"role,omitempty"`
 	Username string `yaml:"username,omitempty"`
-	// Params are extra login fields sent to Vault. Values undergo
-	// environment variable expansion, e.g. secret_id: ${APPROLE_SECRET_ID}.
+	// Params are extra login fields sent to Vault. ${VAR} in a value is
+	// replaced with the environment variable VAR at login, e.g.
+	// secret_id: ${APPROLE_SECRET_ID}; $$ is a literal $ and any other $ is
+	// kept as is. A value starting with @ is read from that file path (@@
+	// escapes a literal leading @).
 	Params map[string]string `yaml:"params,omitempty"`
 	// CallbackPort is the local OIDC callback port (default 8250).
 	CallbackPort int `yaml:"callback_port,omitempty"`
@@ -124,6 +134,9 @@ type State struct {
 // Store is the vaultctx home directory.
 type Store struct {
 	Dir string
+	// Tokens is the token cache backend. When nil it is chosen from
+	// token_store in config.yaml on first use.
+	Tokens TokenStore
 }
 
 // Default returns the store at $VAULTCTX_HOME, $XDG_CONFIG_HOME/vaultctx,
@@ -152,6 +165,11 @@ func (s *Store) LoadConfig() (*Config, error) {
 	var cfg Config
 	if err := readYAML(s.ConfigPath(), &cfg); err != nil {
 		return nil, err
+	}
+	switch cfg.TokenStore {
+	case "", TokenStoreFile, TokenStoreKeychain:
+	default:
+		return nil, fmt.Errorf("%s: unknown token_store %q (want file or keychain)", s.ConfigPath(), cfg.TokenStore)
 	}
 	seen := map[string]bool{}
 	for _, c := range cfg.Contexts {

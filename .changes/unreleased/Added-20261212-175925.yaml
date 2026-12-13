@@ -1,0 +1,3 @@
+kind: Added
+body: 'PowerShell support: `vaultctx shell-init pwsh` and `vaultctx env --shell pwsh` (`powershell` is accepted too).'
+time: 2026-12-12T17:59:25.107617443-06:00
