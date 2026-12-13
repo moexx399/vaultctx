@@ -1,0 +1,3 @@
+kind: Fixed
+body: Cached tokens are now treated as expired shortly before they actually expire (1 minute, or 10% of a short TTL), so vaultctx logs in again instead of exporting a token that is about to expire.
+time: 2026-12-12T17:54:38.010653618-06:00
