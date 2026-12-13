@@ -12,10 +12,10 @@ import (
 	"github.com/moexx399/vaultctx/internal/store"
 )
 
-// newTestApp returns an app backed by a temporary store holding the named
+// newDeleteRenameApp returns an app backed by a temporary store holding the named
 // token-auth contexts, each with a cached token, with current set to the
 // first name.
-func newTestApp(t *testing.T, names ...string) *app {
+func newDeleteRenameApp(t *testing.T, names ...string) *app {
 	t.Helper()
 	t.Setenv("VAULTCTX_CONTEXT", "")
 	t.Setenv("VAULTCTX_ENV_FILE", "")
@@ -61,7 +61,7 @@ func hasToken(t *testing.T, a *app, name string) bool {
 }
 
 func TestDeleteUnknownNameChangesNothing(t *testing.T) {
-	a := newTestApp(t, "a", "b")
+	a := newDeleteRenameApp(t, "a", "b")
 	if err := a.delete([]string{"a", "missing"}); err == nil {
 		t.Fatal("expected error for unknown context")
 	}
@@ -74,7 +74,7 @@ func TestDeleteUnknownNameChangesNothing(t *testing.T) {
 }
 
 func TestDeleteDuplicateNames(t *testing.T) {
-	a := newTestApp(t, "a", "b")
+	a := newDeleteRenameApp(t, "a", "b")
 	if err := a.delete([]string{"a", "a", "."}); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDeleteDuplicateNames(t *testing.T) {
 }
 
 func TestDeleteDotWithoutCurrent(t *testing.T) {
-	a := newTestApp(t, "a")
+	a := newDeleteRenameApp(t, "a")
 	if err := a.st.SaveState(&store.State{}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestDeleteDotWithoutCurrent(t *testing.T) {
 }
 
 func TestRenameTokenFailureLeavesConfig(t *testing.T) {
-	a := newTestApp(t, "a")
+	a := newDeleteRenameApp(t, "a")
 	// A non-empty directory where the new token file would go makes the
 	// token move fail.
 	if err := os.MkdirAll(filepath.Join(a.st.Dir, "tokens", "b.json", "x"), 0o700); err != nil {
@@ -131,7 +131,7 @@ func TestRenameRollsBackTokenWhenConfigSaveFails(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs POSIX permissions enforced")
 	}
-	a := newTestApp(t, "a")
+	a := newDeleteRenameApp(t, "a")
 	// Writable tokens dir, read-only store dir: the token moves but the
 	// config cannot be rewritten.
 	if err := os.Chmod(a.st.Dir, 0o500); err != nil {
@@ -150,7 +150,7 @@ func TestRenameRollsBackTokenWhenConfigSaveFails(t *testing.T) {
 }
 
 func TestRenameMovesTokenAndState(t *testing.T) {
-	a := newTestApp(t, "a")
+	a := newDeleteRenameApp(t, "a")
 	if err := a.rename(".", "b"); err != nil {
 		t.Fatal(err)
 	}

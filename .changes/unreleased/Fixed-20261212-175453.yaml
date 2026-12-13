@@ -1,3 +1,3 @@
 kind: Fixed
-body: '`vaultctx -d` validates every name (and ignores duplicates) before deleting anything, and rename moves the cached token before saving the config, restoring it if the save fails, so failures no longer leave config and token cache out of sync.'
-time: 2026-12-12T17:54:53.675866701-06:00
+body: '`vaultctx add` accepts the context name after the flags, `~` in `--ca-cert`/`--client-cert`/`--client-key` and the matching config fields expands to the home directory, and `vaultctx -d .` with no current context reports "no current context".'
+time: 2026-12-12T17:54:53.866460591-06:00
