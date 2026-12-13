@@ -32,8 +32,9 @@ jobs:
           # Fine-grained token with contents:write on moexx399/homebrew-tap.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           # Fine-grained token with contents:write on moexx399/scoop-bucket.
-          # Optional: without it GoReleaser skips the Scoop manifest update.
-          SCOOP_BUCKET_GITHUB_TOKEN: ${{ secrets.SCOOP_BUCKET_GITHUB_TOKEN }}
+          # Falls back to the Homebrew tap token (which must then also have
+          # contents:write on moexx399/scoop-bucket), like vaultui and ghstat.
+          SCOOP_BUCKET_GITHUB_TOKEN: ${{ secrets.SCOOP_BUCKET_GITHUB_TOKEN || secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |

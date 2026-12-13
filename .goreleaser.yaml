@@ -56,9 +56,10 @@ homebrew_casks:
           end
 
 # Scoop manifest for Windows (`scoop bucket add moexx399
-# https://github.com/moexx399/scoop-bucket`). Upload is skipped when the
-# SCOOP_BUCKET_GITHUB_TOKEN secret is not configured, so a release never
-# fails just because the bucket can't be written.
+# https://github.com/moexx399/scoop-bucket`). release.yml sets
+# SCOOP_BUCKET_GITHUB_TOKEN from the SCOOP_BUCKET_GITHUB_TOKEN secret, or the
+# HOMEBREW_TAP_GITHUB_TOKEN secret if that is not set. Upload is skipped only
+# if neither is available.
 scoops:
   - name: vaultctx
     homepage: https://github.com/moexx399/vaultctx
