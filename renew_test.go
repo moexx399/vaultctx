@@ -14,8 +14,8 @@ import (
 	"github.com/moexx399/vaultctx/internal/store"
 )
 
-// fakeVault is a minimal Vault server for token renewal tests.
-type fakeVault struct {
+// renewVault is a minimal Vault server for token renewal tests.
+type renewVault struct {
 	mu sync.Mutex
 	// renewStatus is the HTTP status for renew-self (0 means 200).
 	renewStatus int
@@ -24,7 +24,7 @@ type fakeVault struct {
 	calls    []string
 }
 
-func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (f *renewVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, r.URL.Path)
 	f.mu.Unlock()
@@ -51,7 +51,7 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (f *fakeVault) called(path string) bool {
+func (f *renewVault) called(path string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.calls {
@@ -62,13 +62,13 @@ func (f *fakeVault) called(path string) bool {
 	return false
 }
 
-func (f *fakeVault) snapshot() []string {
+func (f *renewVault) snapshot() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.calls...)
 }
 
-func newRenewTestApp(t *testing.T, fv *fakeVault) (*app, *store.Context, *bytes.Buffer, time.Time) {
+func newRenewTestApp(t *testing.T, fv *renewVault) (*app, *store.Context, *bytes.Buffer, time.Time) {
 	t.Helper()
 	srv := httptest.NewServer(fv)
 	t.Cleanup(srv.Close)
@@ -97,7 +97,7 @@ func nearExpiry(now time.Time, renewable bool) *store.Token {
 }
 
 func TestEnsureTokenRenewsNearExpiry(t *testing.T) {
-	fv := &fakeVault{renewTTL: 3600}
+	fv := &renewVault{renewTTL: 3600}
 	a, c, errw, now := newRenewTestApp(t, fv)
 	if err := a.st.SaveToken(c.Name, nearExpiry(now, true)); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestEnsureTokenRenewsNearExpiry(t *testing.T) {
 }
 
 func TestEnsureTokenLogsInWhenRenewalFails(t *testing.T) {
-	fv := &fakeVault{renewStatus: http.StatusForbidden}
+	fv := &renewVault{renewStatus: http.StatusForbidden}
 	a, c, _, now := newRenewTestApp(t, fv)
 	if err := a.st.SaveToken(c.Name, nearExpiry(now, true)); err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestEnsureTokenLogsInWhenRenewalFails(t *testing.T) {
 
 func TestEnsureTokenLogsInWhenRenewalDoesNotExtend(t *testing.T) {
 	// Max TTL reached: Vault renews but only for the remaining 30s.
-	fv := &fakeVault{renewTTL: 30}
+	fv := &renewVault{renewTTL: 30}
 	a, c, errw, now := newRenewTestApp(t, fv)
 	if err := a.st.SaveToken(c.Name, nearExpiry(now, true)); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestEnsureTokenLogsInWhenRenewalDoesNotExtend(t *testing.T) {
 }
 
 func TestEnsureTokenSkipsRenewalWhenNotRenewable(t *testing.T) {
-	fv := &fakeVault{renewTTL: 3600}
+	fv := &renewVault{renewTTL: 3600}
 	a, c, _, now := newRenewTestApp(t, fv)
 	// Legacy token files have no renewable field and behave like this.
 	if err := a.st.SaveToken(c.Name, nearExpiry(now, false)); err != nil {
@@ -175,7 +175,7 @@ func TestEnsureTokenSkipsRenewalWhenNotRenewable(t *testing.T) {
 }
 
 func TestEnsureTokenSkipsRenewalWhenActuallyExpired(t *testing.T) {
-	fv := &fakeVault{renewTTL: 3600}
+	fv := &renewVault{renewTTL: 3600}
 	a, c, _, now := newRenewTestApp(t, fv)
 	expired := store.NewToken("hvs.cached", time.Hour, now.Add(-2*time.Hour))
 	expired.Renewable = true
@@ -192,7 +192,7 @@ func TestEnsureTokenSkipsRenewalWhenActuallyExpired(t *testing.T) {
 }
 
 func TestLoginCachesRenewable(t *testing.T) {
-	fv := &fakeVault{}
+	fv := &renewVault{}
 	a, c, _, now := newRenewTestApp(t, fv)
 	if _, err := a.ensureToken(context.Background(), c, true); err != nil {
 		t.Fatal(err)
