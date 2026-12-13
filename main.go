@@ -288,8 +288,10 @@ func (a *app) delete(names []string) error {
 	if err != nil {
 		return err
 	}
+	// Resolve and validate every name before changing anything, so a bad
+	// name leaves config, state and the token cache untouched.
 	active := a.active(cfg, st)
-	deletedActive := false
+	var targets []string
 	for _, name := range names {
 		if name == "." {
 			if active == "" {
@@ -297,22 +299,21 @@ func (a *app) delete(names []string) error {
 			}
 			name = active
 		}
-		i := slices.IndexFunc(cfg.Contexts, func(c store.Context) bool { return c.Name == name })
-		if i < 0 {
+		if _, ok := cfg.Find(name); !ok {
 			return fmt.Errorf("no context named %q", name)
 		}
-		cfg.Contexts = slices.Delete(cfg.Contexts, i, i+1)
-		if err := a.st.DeleteToken(name); err != nil {
-			return err
+		if !slices.Contains(targets, name) {
+			targets = append(targets, name)
 		}
-		if st.Current == name {
-			st.Current = ""
-		}
-		if st.Previous == name {
-			st.Previous = ""
-		}
-		deletedActive = deletedActive || name == active
-		fmt.Fprintf(a.errw, "Deleted context %q.\n", name)
+	}
+	cfg.Contexts = slices.DeleteFunc(cfg.Contexts, func(c store.Context) bool {
+		return slices.Contains(targets, c.Name)
+	})
+	if slices.Contains(targets, st.Current) {
+		st.Current = ""
+	}
+	if slices.Contains(targets, st.Previous) {
+		st.Previous = ""
 	}
 	if err := a.st.SaveConfig(cfg); err != nil {
 		return err
@@ -320,13 +321,20 @@ func (a *app) delete(names []string) error {
 	if err := a.st.SaveState(st); err != nil {
 		return err
 	}
-	if err := a.forgetDeletedPrevious(cfg); err != nil {
-		return err
+	// Tokens go last: a leftover token file for a deleted context is
+	// harmless, whereas a context without its token would force a login.
+	var errs []error
+	for _, name := range targets {
+		if err := a.st.DeleteToken(name); err != nil {
+			errs = append(errs, err)
+		}
+		fmt.Fprintf(a.errw, "Deleted context %q.\n", name)
 	}
-	if deletedActive {
-		return a.exportEnv(nil)
+	errs = append(errs, a.forgetDeletedPrevious(cfg))
+	if slices.Contains(targets, active) {
+		errs = append(errs, a.exportEnv(nil))
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (a *app) rename(oldName, newName string) error {
@@ -342,11 +350,16 @@ func (a *app) rename(oldName, newName string) error {
 		return fmt.Errorf("context %q already exists", newName)
 	}
 	wasActive := a.active(cfg, st) == oldName
-	c.Name = newName
-	if err := a.st.SaveConfig(cfg); err != nil {
+	// Move the token first and roll it back if the config cannot be saved,
+	// so a failure never leaves the token cached under the wrong name.
+	if err := a.st.RenameToken(oldName, newName); err != nil {
 		return err
 	}
-	if err := a.st.RenameToken(oldName, newName); err != nil {
+	c.Name = newName
+	if err := a.st.SaveConfig(cfg); err != nil {
+		if rbErr := a.st.RenameToken(newName, oldName); rbErr != nil {
+			return errors.Join(err, fmt.Errorf("restore token for %q: %w", oldName, rbErr))
+		}
 		return err
 	}
 	if st.Current == oldName {
