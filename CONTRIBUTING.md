@@ -47,7 +47,8 @@ the Scoop manifest (`bucket/vaultctx.json`) in `moexx399/scoop-bucket`.
 
 One-time setup: create the `moexx399/homebrew-tap` repository and add a
 `HOMEBREW_TAP_GITHUB_TOKEN` secret (a fine-grained token with contents
-read/write on that repository) to this repository. For Scoop, add a
-`SCOOP_BUCKET_GITHUB_TOKEN` secret with contents read/write on
-`moexx399/scoop-bucket`; if it is missing, releases still succeed but skip
-the Scoop update.
+read/write on that repository) to this repository. Scoop uses a
+`SCOOP_BUCKET_GITHUB_TOKEN` secret (contents read/write on
+`moexx399/scoop-bucket`) if set, and otherwise `HOMEBREW_TAP_GITHUB_TOKEN`, so
+either give that token access to `moexx399/scoop-bucket` as well or add the
+separate secret.
