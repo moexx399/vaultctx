@@ -22,6 +22,12 @@ var Vars = []string{
 	"VAULT_TLS_SERVER_NAME",
 }
 
+// PreviousVar holds the context this shell was in before its last switch,
+// for 'vaultctx -'. It is not in Vars: 'vaultctx env' and other updates of
+// the context variables leave it alone, and only switching, renaming or
+// deleting contexts changes it (see WriteVar).
+const PreviousVar = "VAULTCTX_PREVIOUS"
+
 // Supported shells for env output and shell-init.
 const (
 	POSIX      = "sh"
@@ -33,27 +39,31 @@ const (
 // the given shell syntax.
 func WriteEnv(w io.Writer, sh string, vars map[string]string) error {
 	for _, k := range Vars {
-		v, ok := vars[k]
-		var err error
-		switch {
-		case sh == Fish && ok && v != "":
-			_, err = fmt.Fprintf(w, "set -gx %s %s;\n", k, fishQuote(v))
-		case sh == Fish:
-			_, err = fmt.Fprintf(w, "set -e %s;\n", k)
-		case sh == PowerShell && ok && v != "":
-			_, err = fmt.Fprintf(w, "$Env:%s = %s\n", k, pwshQuote(v))
-		case sh == PowerShell:
-			_, err = fmt.Fprintf(w, "Remove-Item Env:%s -ErrorAction SilentlyContinue\n", k)
-		case ok && v != "":
-			_, err = fmt.Fprintf(w, "export %s=%s;\n", k, posixQuote(v))
-		default:
-			_, err = fmt.Fprintf(w, "unset %s;\n", k)
-		}
-		if err != nil {
+		if err := WriteVar(w, sh, k, vars[k]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// WriteVar writes a statement that sets k to v, or unsets k if v is empty.
+func WriteVar(w io.Writer, sh, k, v string) error {
+	var err error
+	switch {
+	case sh == Fish && v != "":
+		_, err = fmt.Fprintf(w, "set -gx %s %s;\n", k, fishQuote(v))
+	case sh == Fish:
+		_, err = fmt.Fprintf(w, "set -e %s;\n", k)
+	case sh == PowerShell && v != "":
+		_, err = fmt.Fprintf(w, "$Env:%s = %s\n", k, pwshQuote(v))
+	case sh == PowerShell:
+		_, err = fmt.Fprintf(w, "Remove-Item Env:%s -ErrorAction SilentlyContinue\n", k)
+	case v != "":
+		_, err = fmt.Fprintf(w, "export %s=%s;\n", k, posixQuote(v))
+	default:
+		_, err = fmt.Fprintf(w, "unset %s;\n", k)
+	}
+	return err
 }
 
 func posixQuote(s string) string {
@@ -88,6 +98,8 @@ func Normalize(name string) (string, error) {
 // Init returns the shell-init script for a shell. It wraps the binary in a
 // function so commands that change the active context also update the
 // calling shell's environment, then loads the current context's environment.
+// A new shell starts in the last context switched to, so it also drops any
+// inherited $VAULTCTX_PREVIOUS and 'vaultctx -' falls back to state.yaml.
 func Init(name string) (string, error) {
 	sh, err := Normalize(name)
 	if err != nil {
@@ -111,6 +123,7 @@ const posixInit = `vaultctx() {
   rm -f "$__vaultctx_env"
   return $__vaultctx_rc
 }
+unset VAULTCTX_PREVIOUS
 eval "$(command vaultctx env)"
 `
 
@@ -123,6 +136,7 @@ const fishInit = `function vaultctx
   rm -f $__vaultctx_env
   return $__vaultctx_rc
 end
+set -e VAULTCTX_PREVIOUS
 command vaultctx env --shell fish | source
 `
 
@@ -146,5 +160,6 @@ const pwshInit = `function vaultctx {
   if ($__vaultctxScript) { Invoke-Expression $__vaultctxScript }
   $global:LASTEXITCODE = $__vaultctxRc
 }
+Remove-Item Env:VAULTCTX_PREVIOUS -ErrorAction SilentlyContinue
 & (Get-Command vaultctx -CommandType Application | Select-Object -First 1).Source env --shell pwsh | Out-String | Invoke-Expression
 `

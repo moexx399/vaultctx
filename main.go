@@ -36,12 +36,17 @@ USAGE:
   vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 
   vaultctx add NAME --address URL [--method M] [flags]   add a context
-  vaultctx login [NAME]       log in again and cache the new token
+  vaultctx edit               edit config.yaml in $VISUAL/$EDITOR, with validation
+  vaultctx login [NAME] [--no-browser]
+                              log in again and cache the new token
   vaultctx logout [NAME]      revoke and forget the cached token
   vaultctx status [NAME] [--json]
                               show a context and its token
   vaultctx env [NAME] [--shell bash|zsh|fish]
                               print exports for VAULT_ADDR, VAULT_TOKEN, ...
+  vaultctx exec NAME -- CMD [ARGS...]
+                              run CMD with NAME's environment, logging in if
+                              needed, without switching; exits with CMD's status
   vaultctx shell-init SHELL   print shell integration (bash, zsh, fish, pwsh)
   vaultctx version            print the version
 
@@ -56,6 +61,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err := run(ctx, os.Args[1:])
 	stop()
+	var exitErr *exitCodeError
+	if errors.As(err, &exitErr) {
+		os.Exit(exitErr.code)
+	}
 	if errors.Is(err, errUsage) {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -113,14 +122,18 @@ func (a *app) run(ctx context.Context, args []string) error {
 		return a.delete(rest)
 	case "add":
 		return a.add(rest)
+	case "edit":
+		return a.edit(ctx, rest)
 	case "login":
-		return a.withOptionalName(rest, func(name string) error { return a.loginCmd(ctx, name) })
+		return a.login(ctx, rest)
 	case "logout":
 		return a.withOptionalName(rest, func(name string) error { return a.logout(ctx, name) })
 	case "status":
 		return a.statusCmd(ctx, rest)
 	case "env":
 		return a.env(rest)
+	case "exec":
+		return a.execCmd(ctx, rest)
 	case "shell-init":
 		if len(rest) != 1 {
 			return errUsage
@@ -214,18 +227,32 @@ func (a *app) switchTo(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	prev := a.active(cfg, st)
 	if _, err := a.ensureToken(ctx, c, false); err != nil {
 		return err
 	}
-	if from := a.active(cfg, st); from != c.Name {
-		st.Previous = from
-	}
-	st.Current = c.Name
-	if err := a.st.SaveState(st); err != nil {
+	// Logging in can take minutes (OIDC), so only lock for the state update
+	// and reload config and state to pick up concurrent changes.
+	if err := a.locked(func() error {
+		cfg, st, c, err = a.resolve(c.Name)
+		if err != nil {
+			return err
+		}
+		if from := a.active(cfg, st); from != c.Name {
+			st.Previous = from
+		}
+		st.Current = c.Name
+		return a.st.SaveState(st)
+	}); err != nil {
 		return err
 	}
 	if err := a.exportEnv(c); err != nil {
 		return err
+	}
+	if prev != c.Name {
+		if err := a.exportPrevious(prev); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintf(a.errw, "Switched to context %q.\n", c.Name)
 	if os.Getenv("VAULTCTX_ENV_FILE") == "" {
@@ -234,7 +261,19 @@ func (a *app) switchTo(ctx context.Context, name string) error {
 	return nil
 }
 
+// switchPrevious switches to this shell's previous context
+// ($VAULTCTX_PREVIOUS, when it names an existing context), otherwise to the
+// context last switched away from in any shell.
 func (a *app) switchPrevious(ctx context.Context) error {
+	if name := os.Getenv(shell.PreviousVar); name != "" {
+		cfg, err := a.st.LoadConfig()
+		if err != nil {
+			return err
+		}
+		if _, ok := cfg.Find(name); ok {
+			return a.switchTo(ctx, name)
+		}
+	}
 	st, err := a.st.LoadState()
 	if err != nil {
 		return err
@@ -249,6 +288,11 @@ func (a *app) delete(names []string) error {
 	if len(names) == 0 {
 		return errUsage
 	}
+	unlock, err := a.st.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cfg, err := a.st.LoadConfig()
 	if err != nil {
 		return err
@@ -257,8 +301,10 @@ func (a *app) delete(names []string) error {
 	if err != nil {
 		return err
 	}
+	// Resolve and validate every name before changing anything, so a bad
+	// name leaves config, state and the token cache untouched.
 	active := a.active(cfg, st)
-	deletedActive := false
+	var targets []string
 	for _, name := range names {
 		if name == "." {
 			if active == "" {
@@ -266,22 +312,21 @@ func (a *app) delete(names []string) error {
 			}
 			name = active
 		}
-		i := slices.IndexFunc(cfg.Contexts, func(c store.Context) bool { return c.Name == name })
-		if i < 0 {
+		if _, ok := cfg.Find(name); !ok {
 			return fmt.Errorf("no context named %q", name)
 		}
-		cfg.Contexts = slices.Delete(cfg.Contexts, i, i+1)
-		if err := a.st.DeleteToken(name); err != nil {
-			return err
+		if !slices.Contains(targets, name) {
+			targets = append(targets, name)
 		}
-		if st.Current == name {
-			st.Current = ""
-		}
-		if st.Previous == name {
-			st.Previous = ""
-		}
-		deletedActive = deletedActive || name == active
-		fmt.Fprintf(a.errw, "Deleted context %q.\n", name)
+	}
+	cfg.Contexts = slices.DeleteFunc(cfg.Contexts, func(c store.Context) bool {
+		return slices.Contains(targets, c.Name)
+	})
+	if slices.Contains(targets, st.Current) {
+		st.Current = ""
+	}
+	if slices.Contains(targets, st.Previous) {
+		st.Previous = ""
 	}
 	if err := a.st.SaveConfig(cfg); err != nil {
 		return err
@@ -289,13 +334,28 @@ func (a *app) delete(names []string) error {
 	if err := a.st.SaveState(st); err != nil {
 		return err
 	}
-	if deletedActive {
-		return a.exportEnv(nil)
+	// Tokens go last: a leftover token file for a deleted context is
+	// harmless, whereas a context without its token would force a login.
+	var errs []error
+	for _, name := range targets {
+		if err := a.st.DeleteToken(name); err != nil {
+			errs = append(errs, err)
+		}
+		fmt.Fprintf(a.errw, "Deleted context %q.\n", name)
 	}
-	return nil
+	errs = append(errs, a.forgetDeletedPrevious(cfg))
+	if slices.Contains(targets, active) {
+		errs = append(errs, a.exportEnv(nil))
+	}
+	return errors.Join(errs...)
 }
 
 func (a *app) rename(oldName, newName string) error {
+	unlock, err := a.st.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cfg, st, c, err := a.resolve(oldName)
 	if err != nil {
 		return err
@@ -308,11 +368,16 @@ func (a *app) rename(oldName, newName string) error {
 		return fmt.Errorf("context %q already exists", newName)
 	}
 	wasActive := a.active(cfg, st) == oldName
-	c.Name = newName
-	if err := a.st.SaveConfig(cfg); err != nil {
+	// Move the token first and roll it back if the config cannot be saved,
+	// so a failure never leaves the token cached under the wrong name.
+	if err := a.st.RenameToken(oldName, newName); err != nil {
 		return err
 	}
-	if err := a.st.RenameToken(oldName, newName); err != nil {
+	c.Name = newName
+	if err := a.st.SaveConfig(cfg); err != nil {
+		if rbErr := a.st.RenameToken(newName, oldName); rbErr != nil {
+			return errors.Join(err, fmt.Errorf("restore token for %q: %w", oldName, rbErr))
+		}
 		return err
 	}
 	if st.Current == oldName {
@@ -325,18 +390,55 @@ func (a *app) rename(oldName, newName string) error {
 		return err
 	}
 	fmt.Fprintf(a.errw, "Context %q renamed to %q.\n", oldName, newName)
+	if os.Getenv(shell.PreviousVar) == oldName {
+		if err := a.exportPrevious(newName); err != nil {
+			return err
+		}
+	}
 	if wasActive {
 		return a.exportEnv(c)
 	}
 	return nil
 }
 
-func (a *app) loginCmd(ctx context.Context, name string) error {
+// login parses `vaultctx login [NAME] [--no-browser]`.
+func (a *app) login(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("login", flag.ContinueOnError)
+	fs.SetOutput(a.errw)
+	noBrowser := fs.Bool("no-browser", false, "OIDC: print the login URL instead of opening a browser")
+	fs.Usage = func() {
+		fmt.Fprintln(a.errw, "Usage: vaultctx login [NAME] [--no-browser]")
+		fs.PrintDefaults()
+	}
+	var name string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	switch {
+	case fs.NArg() > 1, fs.NArg() == 1 && name != "":
+		return errUsage
+	case fs.NArg() == 1:
+		name = fs.Arg(0)
+	}
+	return a.loginCmd(ctx, name, *noBrowser)
+}
+
+func (a *app) loginCmd(ctx context.Context, name string, noBrowser bool) error {
 	cfg, st, c, err := a.resolve(name)
 	if err != nil {
 		return err
 	}
-	tok, err := a.ensureToken(ctx, c, true)
+	lc := *c // --no-browser applies to this login only; it is not saved.
+	if noBrowser {
+		lc.Auth.SkipBrowser = true
+	}
+	tok, err := a.ensureToken(ctx, &lc, true)
 	if err != nil {
 		return err
 	}
@@ -366,7 +468,7 @@ func (a *app) logout(ctx context.Context, name string) error {
 			fmt.Fprintf(a.errw, "warning: could not revoke token: %v\n", err)
 		}
 	}
-	if err := a.st.DeleteToken(c.Name); err != nil {
+	if err := a.locked(func() error { return a.st.DeleteToken(c.Name) }); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.errw, "Logged out of %q.\n", c.Name)
@@ -553,6 +655,11 @@ func (a *app) ensureToken(ctx context.Context, c *store.Context, force bool) (*s
 		if err != nil {
 			return nil, err
 		}
+		if tok != nil && tok.Expired(a.now()) && tok.Renewable && !tok.PastExpiry(a.now()) {
+			if renewed := a.renewToken(ctx, client, c, tok); renewed != nil {
+				return renewed, nil
+			}
+		}
 		if tok != nil && !tok.Expired(a.now()) {
 			client.SetToken(tok.Token)
 			_, err := client.Auth().Token().LookupSelfWithContext(ctx)
@@ -579,10 +686,51 @@ func (a *app) ensureToken(ctx context.Context, c *store.Context, force bool) (*s
 	id, _ := secret.TokenID()
 	ttl, _ := secret.TokenTTL()
 	tok := store.NewToken(id, ttl, a.now())
-	if err := a.st.SaveToken(c.Name, tok); err != nil {
+	tok.Renewable, _ = secret.TokenIsRenewable()
+	if err := a.locked(func() error { return a.st.SaveToken(c.Name, tok) }); err != nil {
 		return nil, err
 	}
 	return tok, nil
+}
+
+// locked runs fn while holding the store lock. Never call it with the lock
+// already held, and keep interactive work (logins, editors) outside it.
+func (a *app) locked(fn func() error) error {
+	unlock, err := a.st.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
+}
+
+// renewToken renews a cached token that is close to expiry with
+// auth/token/renew-self and caches the new expiry. It returns nil, so the
+// caller logs in again, if renewal fails or does not extend the token past
+// the expiry margin (e.g. because it has reached its max TTL).
+func (a *app) renewToken(ctx context.Context, client *api.Client, c *store.Context, tok *store.Token) *store.Token {
+	client.SetToken(tok.Token)
+	defer client.SetToken("")
+	secret, err := client.Auth().Token().RenewSelfWithContext(ctx, 0)
+	if err != nil {
+		fmt.Fprintf(a.errw, "Could not renew token for %q: %v\n", c.Name, err)
+		return nil
+	}
+	ttl, err := secret.TokenTTL()
+	if err != nil || ttl <= 0 {
+		return nil
+	}
+	renewed := store.NewToken(tok.Token, ttl, a.now())
+	renewed.Renewable, _ = secret.TokenIsRenewable()
+	if !renewed.ExpiresAt.After(tok.ExpiresAt) || renewed.Expired(a.now()) {
+		fmt.Fprintf(a.errw, "Token for %q has reached its maximum TTL.\n", c.Name)
+		return nil
+	}
+	if err := a.locked(func() error { return a.st.SaveToken(c.Name, renewed) }); err != nil {
+		fmt.Fprintf(a.errw, "warning: could not cache renewed token: %v\n", err)
+	}
+	fmt.Fprintf(a.errw, "Renewed token for %q (%s).\n", c.Name, a.describeExpiry(renewed))
+	return renewed
 }
 
 // envVars returns the environment for c (nil c unsets everything).
@@ -594,10 +742,10 @@ func (a *app) envVars(c *store.Context) (map[string]string, error) {
 		"VAULTCTX_CONTEXT":      c.Name,
 		"VAULT_ADDR":            c.Address,
 		"VAULT_NAMESPACE":       c.Namespace,
-		"VAULT_CACERT":          c.CACert,
-		"VAULT_CLIENT_CERT":     c.ClientCert,
-		"VAULT_CLIENT_KEY":      c.ClientKey,
-		"VAULT_CAPATH":          c.CAPath,
+		"VAULT_CACERT":          expandHome(c.CACert),
+		"VAULT_CLIENT_CERT":     expandHome(c.ClientCert),
+		"VAULT_CLIENT_KEY":      expandHome(c.ClientKey),
+		"VAULT_CAPATH":          expandHome(c.CAPath),
 		"VAULT_TLS_SERVER_NAME": c.TLSServerName,
 	}
 	if c.SkipVerify {
@@ -616,6 +764,38 @@ func (a *app) envVars(c *store.Context) (map[string]string, error) {
 // exportEnv updates the calling shell through the shell-init wrapper, which
 // passes a file to source in $VAULTCTX_ENV_FILE. Without it this is a no-op.
 func (a *app) exportEnv(c *store.Context) error {
+	return a.appendEnvFile(func(w io.Writer, sh string) error {
+		vars, err := a.envVars(c)
+		if err != nil {
+			return err
+		}
+		return shell.WriteEnv(w, sh, vars)
+	})
+}
+
+// exportPrevious sets this shell's $VAULTCTX_PREVIOUS (unsets it if name is
+// empty) through the shell-init wrapper, like exportEnv.
+func (a *app) exportPrevious(name string) error {
+	return a.appendEnvFile(func(w io.Writer, sh string) error {
+		return shell.WriteVar(w, sh, shell.PreviousVar, name)
+	})
+}
+
+// forgetDeletedPrevious unsets this shell's $VAULTCTX_PREVIOUS if it names a
+// context that is no longer in cfg.
+func (a *app) forgetDeletedPrevious(cfg *store.Config) error {
+	if name := os.Getenv(shell.PreviousVar); name != "" {
+		if _, ok := cfg.Find(name); !ok {
+			return a.exportPrevious("")
+		}
+	}
+	return nil
+}
+
+// appendEnvFile appends statements to $VAULTCTX_ENV_FILE, which the wrapper
+// creates empty for each run and sources afterwards, so later statements
+// override earlier ones.
+func (a *app) appendEnvFile(write func(w io.Writer, sh string) error) error {
 	path := os.Getenv("VAULTCTX_ENV_FILE")
 	if path == "" {
 		return nil
@@ -624,29 +804,29 @@ func (a *app) exportEnv(c *store.Context) error {
 	if err != nil {
 		return err
 	}
-	vars, err := a.envVars(c)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := shell.WriteEnv(f, sh, vars); err != nil {
+	if err := write(f, sh); err != nil {
 		f.Close()
 		return err
 	}
 	return f.Close()
 }
 
+// vaultClientEnv lists the variables the Vault API client reads that would
+// override a context's settings.
+var vaultClientEnv = []string{
+	"VAULT_ADDR", "VAULT_AGENT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE",
+	"VAULT_CACERT", "VAULT_CAPATH", "VAULT_CLIENT_CERT", "VAULT_CLIENT_KEY",
+	"VAULT_SKIP_VERIFY", "VAULT_TLS_SERVER_NAME", "VAULT_WRAP_TTL",
+}
+
 // newClient builds a Vault client from the context alone, ignoring VAULT_*
 // variables a previously active context exported into this environment.
 func newClient(c *store.Context) (*api.Client, error) {
-	for _, k := range []string{
-		"VAULT_ADDR", "VAULT_AGENT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE",
-		"VAULT_CACERT", "VAULT_CAPATH", "VAULT_CLIENT_CERT", "VAULT_CLIENT_KEY",
-		"VAULT_SKIP_VERIFY", "VAULT_TLS_SERVER_NAME", "VAULT_WRAP_TTL",
-	} {
+	for _, k := range vaultClientEnv {
 		os.Unsetenv(k)
 	}
 	cfg := api.DefaultConfig()
@@ -655,11 +835,11 @@ func newClient(c *store.Context) (*api.Client, error) {
 	}
 	cfg.Address = c.Address
 	if err := cfg.ConfigureTLS(&api.TLSConfig{
-		CACert:     expandHome(c.CACert),
-		ClientCert: expandHome(c.ClientCert),
-		ClientKey:  expandHome(c.ClientKey),
-		Insecure:   c.SkipVerify,
-		CAPath:        c.CAPath,
+		CACert:        expandHome(c.CACert),
+		ClientCert:    expandHome(c.ClientCert),
+		ClientKey:     expandHome(c.ClientKey),
+		Insecure:      c.SkipVerify,
+		CAPath:        expandHome(c.CAPath),
 		TLSServerName: c.TLSServerName,
 	}); err != nil {
 		return nil, err

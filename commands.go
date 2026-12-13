@@ -88,13 +88,17 @@ func (a *app) add(args []string) error {
 	fs.StringVar(&c.ClientKey, "client-key", "", "path to a PEM client key")
 	fs.StringVar(&c.TLSServerName, "tls-server-name", "", "TLS server name (SNI) to use when connecting")
 	fs.BoolVar(&c.SkipVerify, "skip-verify", false, "disable TLS verification (insecure)")
-	fs.StringVar(&c.Auth.Method, "method", "token", "auth method: token, userpass, ldap, okta, radius, oidc, azure, or any other\n(other methods write --param values and --role to auth/<mount>/login)")
+	fs.StringVar(&c.Auth.Method, "method", "token", "auth method: token, userpass, ldap, okta, radius, oidc, azure, aws, or any other\n(other methods write --param values and --role to auth/<mount>/login)")
 	fs.StringVar(&c.Auth.Mount, "mount", "", "auth mount path (default: the method name)")
-	fs.StringVar(&c.Auth.Role, "role", "", "role for oidc, azure, and generic methods")
+	fs.StringVar(&c.Auth.Role, "role", "", "role for oidc, azure, aws, and generic methods")
 	fs.StringVar(&c.Auth.Username, "username", "", "username for userpass, ldap, okta, radius (default: OS user)")
 	fs.IntVar(&c.Auth.CallbackPort, "callback-port", 0, "local OIDC callback port (default 8250)")
+	fs.BoolVar(&c.Auth.SkipBrowser, "skip-browser", false, "OIDC: print the login URL instead of opening a browser")
+	fs.StringVar(&c.Auth.ListenAddress, "listen-address", "", "OIDC: local address the callback listener binds to (default localhost)")
+	fs.StringVar(&c.Auth.CallbackHost, "callback-host", "", "OIDC: host in the redirect URI Vault sends the browser to (default localhost)")
 	fs.StringVar(&c.Auth.Resource, "resource", "", "Azure token resource (default https://management.azure.com/)")
-	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login)")
+	fs.StringVar(&c.Auth.Region, "region", "", "AWS region to sign aws logins' STS request for (default us-east-1)")
+	fs.Var(params, "param", "extra login field key=value (repeatable; ${VAR} is expanded at login,\n@PATH reads the value from a file)")
 	fs.Usage = func() {
 		fmt.Fprintln(a.errw, "Usage: vaultctx add NAME --address URL [flags]")
 		fs.PrintDefaults()
@@ -130,19 +134,22 @@ func (a *app) add(args []string) error {
 	c.CACert = expandHome(c.CACert)
 	c.ClientCert = expandHome(c.ClientCert)
 	c.ClientKey = expandHome(c.ClientKey)
+	c.CAPath = expandHome(c.CAPath)
 	if err := c.Validate(); err != nil {
 		return err
 	}
 
-	cfg, err := a.st.LoadConfig()
-	if err != nil {
-		return err
-	}
-	if _, exists := cfg.Find(c.Name); exists {
-		return fmt.Errorf("context %q already exists", c.Name)
-	}
-	cfg.Contexts = append(cfg.Contexts, c)
-	if err := a.st.SaveConfig(cfg); err != nil {
+	if err := a.locked(func() error {
+		cfg, err := a.st.LoadConfig()
+		if err != nil {
+			return err
+		}
+		if _, exists := cfg.Find(c.Name); exists {
+			return fmt.Errorf("context %q already exists", c.Name)
+		}
+		cfg.Contexts = append(cfg.Contexts, c)
+		return a.st.SaveConfig(cfg)
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.errw, "Added context %q. Switch to it with 'vaultctx %s'.\n", c.Name, c.Name)
