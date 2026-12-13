@@ -227,6 +227,7 @@ func (a *app) switchTo(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	prev := a.active(cfg, st)
 	if _, err := a.ensureToken(ctx, c, false); err != nil {
 		return err
 	}
@@ -240,6 +241,11 @@ func (a *app) switchTo(ctx context.Context, name string) error {
 	if err := a.exportEnv(c); err != nil {
 		return err
 	}
+	if prev != c.Name {
+		if err := a.exportPrevious(prev); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(a.errw, "Switched to context %q.\n", c.Name)
 	if os.Getenv("VAULTCTX_ENV_FILE") == "" {
 		fmt.Fprintln(a.errw, `hint: run 'eval "$(vaultctx env)"' to update this shell, or set up 'vaultctx shell-init'.`)
@@ -247,7 +253,19 @@ func (a *app) switchTo(ctx context.Context, name string) error {
 	return nil
 }
 
+// switchPrevious switches to this shell's previous context
+// ($VAULTCTX_PREVIOUS, when it names an existing context), otherwise to the
+// context last switched away from in any shell.
 func (a *app) switchPrevious(ctx context.Context) error {
+	if name := os.Getenv(shell.PreviousVar); name != "" {
+		cfg, err := a.st.LoadConfig()
+		if err != nil {
+			return err
+		}
+		if _, ok := cfg.Find(name); ok {
+			return a.switchTo(ctx, name)
+		}
+	}
 	st, err := a.st.LoadState()
 	if err != nil {
 		return err
@@ -302,6 +320,9 @@ func (a *app) delete(names []string) error {
 	if err := a.st.SaveState(st); err != nil {
 		return err
 	}
+	if err := a.forgetDeletedPrevious(cfg); err != nil {
+		return err
+	}
 	if deletedActive {
 		return a.exportEnv(nil)
 	}
@@ -338,6 +359,11 @@ func (a *app) rename(oldName, newName string) error {
 		return err
 	}
 	fmt.Fprintf(a.errw, "Context %q renamed to %q.\n", oldName, newName)
+	if os.Getenv(shell.PreviousVar) == oldName {
+		if err := a.exportPrevious(newName); err != nil {
+			return err
+		}
+	}
 	if wasActive {
 		return a.exportEnv(c)
 	}
@@ -696,6 +722,38 @@ func (a *app) envVars(c *store.Context) (map[string]string, error) {
 // exportEnv updates the calling shell through the shell-init wrapper, which
 // passes a file to source in $VAULTCTX_ENV_FILE. Without it this is a no-op.
 func (a *app) exportEnv(c *store.Context) error {
+	return a.appendEnvFile(func(w io.Writer, sh string) error {
+		vars, err := a.envVars(c)
+		if err != nil {
+			return err
+		}
+		return shell.WriteEnv(w, sh, vars)
+	})
+}
+
+// exportPrevious sets this shell's $VAULTCTX_PREVIOUS (unsets it if name is
+// empty) through the shell-init wrapper, like exportEnv.
+func (a *app) exportPrevious(name string) error {
+	return a.appendEnvFile(func(w io.Writer, sh string) error {
+		return shell.WriteVar(w, sh, shell.PreviousVar, name)
+	})
+}
+
+// forgetDeletedPrevious unsets this shell's $VAULTCTX_PREVIOUS if it names a
+// context that is no longer in cfg.
+func (a *app) forgetDeletedPrevious(cfg *store.Config) error {
+	if name := os.Getenv(shell.PreviousVar); name != "" {
+		if _, ok := cfg.Find(name); !ok {
+			return a.exportPrevious("")
+		}
+	}
+	return nil
+}
+
+// appendEnvFile appends statements to $VAULTCTX_ENV_FILE, which the wrapper
+// creates empty for each run and sources afterwards, so later statements
+// override earlier ones.
+func (a *app) appendEnvFile(write func(w io.Writer, sh string) error) error {
 	path := os.Getenv("VAULTCTX_ENV_FILE")
 	if path == "" {
 		return nil
@@ -704,15 +762,11 @@ func (a *app) exportEnv(c *store.Context) error {
 	if err != nil {
 		return err
 	}
-	vars, err := a.envVars(c)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := shell.WriteEnv(f, sh, vars); err != nil {
+	if err := write(f, sh); err != nil {
 		f.Close()
 		return err
 	}
