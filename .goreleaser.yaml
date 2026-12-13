@@ -54,3 +54,20 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vaultctx"]
           end
+
+# Scoop manifest for Windows (`scoop bucket add moexx399
+# https://github.com/moexx399/scoop-bucket`). Upload is skipped when the
+# SCOOP_BUCKET_GITHUB_TOKEN secret is not configured, so a release never
+# fails just because the bucket can't be written.
+scoops:
+  - name: vaultctx
+    homepage: https://github.com/moexx399/vaultctx
+    description: Switch between HashiCorp Vault contexts and cache their tokens
+    license: Apache-2.0
+    directory: bucket
+    repository:
+      owner: moexx399
+      name: scoop-bucket
+      token: '{{ envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "" }}'
+    skip_upload: '{{ if eq (envOrDefault "SCOOP_BUCKET_GITHUB_TOKEN" "") "" }}true{{ else }}false{{ end }}'
+    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"

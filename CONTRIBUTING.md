@@ -42,8 +42,12 @@ git push origin main "$(changie latest)"
 
 The tag triggers `.github/workflows/release.yml`, which runs GoReleaser with
 `.changes/<version>.md` as the release notes, publishes binaries to GitHub
-Releases, and updates the Homebrew cask in `moexx399/homebrew-tap`.
+Releases, updates the Homebrew cask in `moexx399/homebrew-tap`, and updates
+the Scoop manifest (`bucket/vaultctx.json`) in `moexx399/scoop-bucket`.
 
 One-time setup: create the `moexx399/homebrew-tap` repository and add a
 `HOMEBREW_TAP_GITHUB_TOKEN` secret (a fine-grained token with contents
-read/write on that repository) to this repository.
+read/write on that repository) to this repository. For Scoop, add a
+`SCOOP_BUCKET_GITHUB_TOKEN` secret with contents read/write on
+`moexx399/scoop-bucket`; if it is missing, releases still succeed but skip
+the Scoop update.
