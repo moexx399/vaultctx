@@ -151,6 +151,9 @@ Tokens are cached in `~/.config/vaultctx/tokens/<context>.json` with
 owner-only (0600) permissions, alongside the token's expiry. On switch,
 `vaultctx` verifies a cached token with Vault and logs in again if it has
 expired or been revoked; if Vault is unreachable it keeps the cached token.
+A token counts as expired slightly before its actual expiry (1 minute, or 10%
+of the token's TTL if that is shorter) so `switch`, `env` and `shell-init`
+never hand out a token that expires part-way through a command.
 `vaultctx logout` revokes the token and removes it from the cache.
 
 ## Contributing

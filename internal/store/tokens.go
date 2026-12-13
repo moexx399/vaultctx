@@ -13,17 +13,48 @@ type Token struct {
 	Token string `json:"token"`
 	// ExpiresAt is zero for tokens that never expire.
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	// IssuedAt is when the token (or its TTL) was obtained. It is used to
+	// scale the expiry margin for short TTLs and is zero in token files
+	// written by older versions.
+	IssuedAt time.Time `json:"issued_at,omitzero"`
 }
 
-// Expired reports whether the token has expired at now.
+// MaxExpiryMargin is the longest safety margin before expiry at which a
+// cached token is already treated as expired, so it is not handed to a
+// command that would fail part-way through.
+const MaxExpiryMargin = time.Minute
+
+// Margin returns how long before ExpiresAt the token counts as expired:
+// the smaller of MaxExpiryMargin and 10% of its original TTL. Tokens without
+// a known issue time get MaxExpiryMargin.
+func (t *Token) Margin() time.Duration {
+	if t.ExpiresAt.IsZero() {
+		return 0
+	}
+	if t.IssuedAt.IsZero() {
+		return MaxExpiryMargin
+	}
+	ttl := t.ExpiresAt.Sub(t.IssuedAt)
+	if ttl <= 0 {
+		return 0
+	}
+	return min(MaxExpiryMargin, ttl/10)
+}
+
+// Expired reports whether the token has expired, or is within its safety
+// margin of expiring, at now.
 func (t *Token) Expired(now time.Time) bool {
-	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)
+	if t.ExpiresAt.IsZero() {
+		return false
+	}
+	return !now.Before(t.ExpiresAt.Add(-t.Margin()))
 }
 
 // NewToken builds a Token from an id and a TTL (0 means no expiry).
 func NewToken(id string, ttl time.Duration, now time.Time) *Token {
 	t := &Token{Token: id}
 	if ttl > 0 {
+		t.IssuedAt = now.UTC()
 		t.ExpiresAt = now.Add(ttl).UTC()
 	}
 	return t
