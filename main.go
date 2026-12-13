@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -36,8 +38,9 @@ USAGE:
   vaultctx add NAME --address URL [--method M] [flags]   add a context
   vaultctx login [NAME]       log in again and cache the new token
   vaultctx logout [NAME]      revoke and forget the cached token
-  vaultctx status [NAME]      show a context and its token
-  vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
+  vaultctx status [NAME] [--json]
+                              show a context and its token
+  vaultctx env [NAME] [--shell bash|zsh|fish]
                               print exports for VAULT_ADDR, VAULT_TOKEN, ...
   vaultctx shell-init SHELL   print shell integration (bash, zsh, fish, pwsh)
   vaultctx version            print the version
@@ -115,7 +118,7 @@ func (a *app) run(ctx context.Context, args []string) error {
 	case "logout":
 		return a.withOptionalName(rest, func(name string) error { return a.logout(ctx, name) })
 	case "status":
-		return a.withOptionalName(rest, func(name string) error { return a.status(ctx, name) })
+		return a.statusCmd(ctx, rest)
 	case "env":
 		return a.env(rest)
 	case "shell-init":
@@ -370,48 +373,161 @@ func (a *app) logout(ctx context.Context, name string) error {
 	return nil
 }
 
-func (a *app) status(ctx context.Context, name string) error {
+// Token states reported by status.
+const (
+	tokenNone       = "none"
+	tokenValid      = "valid"
+	tokenUnverified = "unverified"
+)
+
+// statusInfo is the machine-readable form of 'vaultctx status --json'.
+type statusInfo struct {
+	Context   string      `json:"context"`
+	Address   string      `json:"address"`
+	Namespace string      `json:"namespace"`
+	Auth      statusAuth  `json:"auth"`
+	Token     statusToken `json:"token"`
+}
+
+type statusAuth struct {
+	Method string `json:"method"`
+	Mount  string `json:"mount"`
+	Role   string `json:"role"`
+}
+
+type statusToken struct {
+	// State is none (no usable cached token), valid (Vault accepted it), or
+	// unverified (cached, but the lookup failed; see Error).
+	State string `json:"state"`
+	// ExpiresAt is RFC 3339, or null when the token does not expire or
+	// there is no token.
+	ExpiresAt *string `json:"expires_at"`
+	// TTLSeconds is the remaining lifetime (0 for tokens that never
+	// expire), or null when there is no token.
+	TTLSeconds  *int64   `json:"ttl_seconds"`
+	DisplayName string   `json:"display_name"`
+	Policies    []string `json:"policies"`
+	Error       *string  `json:"error"`
+}
+
+func (a *app) statusCmd(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs.SetOutput(a.errw)
+	asJSON := fs.Bool("json", false, "print status as a JSON object")
+	fs.Usage = func() {
+		fmt.Fprintln(a.errw, "Usage: vaultctx status [NAME] [--json]")
+		fs.PrintDefaults()
+	}
+	var name string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() > 1 || (name != "" && fs.NArg() > 0) {
+		return errUsage
+	}
+	if fs.NArg() == 1 {
+		name = fs.Arg(0)
+	}
+	info, err := a.statusInfo(ctx, name)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		enc := json.NewEncoder(a.out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(info)
+	}
+	a.printStatus(info)
+	return nil
+}
+
+func (a *app) statusInfo(ctx context.Context, name string) (*statusInfo, error) {
 	_, _, c, err := a.resolve(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	w := a.out
-	fmt.Fprintf(w, "Context:    %s\n", c.Name)
-	fmt.Fprintf(w, "Address:    %s\n", c.Address)
-	if c.Namespace != "" {
-		fmt.Fprintf(w, "Namespace:  %s\n", c.Namespace)
+	info := &statusInfo{
+		Context:   c.Name,
+		Address:   c.Address,
+		Namespace: c.Namespace,
+		Auth:      statusAuth{Method: c.Auth.Method, Mount: c.Auth.MountPath(), Role: c.Auth.Role},
+		Token:     statusToken{State: tokenNone, Policies: []string{}},
 	}
-	authDesc := fmt.Sprintf("%s (mount %s", c.Auth.Method, c.Auth.MountPath())
-	if c.Auth.Role != "" {
-		authDesc += ", role " + c.Auth.Role
-	}
-	fmt.Fprintf(w, "Auth:       %s)\n", authDesc)
-
+	now := a.now()
 	tok, err := a.st.LoadToken(c.Name)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if tok == nil || tok.Expired(a.now()) {
-		fmt.Fprintln(w, "Token:      none (run 'vaultctx login')")
-		return nil
+	if tok == nil || tok.Expired(now) {
+		return info, nil
 	}
 	client, err := newClient(c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	client.SetToken(tok.Token)
 	secret, err := client.Auth().Token().LookupSelfWithContext(ctx)
 	if err != nil {
-		fmt.Fprintf(w, "Token:      cached, but lookup failed: %v\n", err)
-		return nil
+		msg := err.Error()
+		info.Token.State = tokenUnverified
+		info.Token.Error = &msg
+		info.Token.setExpiry(tok, now)
+		return info, nil
 	}
 	ttl, _ := secret.TokenTTL()
 	policies, _ := secret.TokenPolicies()
-	displayName, _ := secret.Data["display_name"].(string)
-	fmt.Fprintf(w, "Token:      valid, %s\n", a.describeExpiry(store.NewToken(tok.Token, ttl, a.now())))
-	fmt.Fprintf(w, "Identity:   %s\n", displayName)
-	fmt.Fprintf(w, "Policies:   %s\n", strings.Join(policies, ", "))
-	return nil
+	info.Token.State = tokenValid
+	info.Token.setExpiry(store.NewToken(tok.Token, ttl, now), now)
+	info.Token.DisplayName, _ = secret.Data["display_name"].(string)
+	if policies != nil {
+		info.Token.Policies = policies
+	}
+	return info, nil
+}
+
+func (t *statusToken) setExpiry(tok *store.Token, now time.Time) {
+	var ttl int64
+	if !tok.ExpiresAt.IsZero() {
+		s := tok.ExpiresAt.UTC().Format(time.RFC3339)
+		t.ExpiresAt = &s
+		ttl = int64(tok.ExpiresAt.Sub(now).Round(time.Second) / time.Second)
+	}
+	t.TTLSeconds = &ttl
+}
+
+func (a *app) printStatus(info *statusInfo) {
+	w := a.out
+	fmt.Fprintf(w, "Context:    %s\n", info.Context)
+	fmt.Fprintf(w, "Address:    %s\n", info.Address)
+	if info.Namespace != "" {
+		fmt.Fprintf(w, "Namespace:  %s\n", info.Namespace)
+	}
+	authDesc := fmt.Sprintf("%s (mount %s", info.Auth.Method, info.Auth.Mount)
+	if info.Auth.Role != "" {
+		authDesc += ", role " + info.Auth.Role
+	}
+	fmt.Fprintf(w, "Auth:       %s)\n", authDesc)
+
+	switch info.Token.State {
+	case tokenNone:
+		fmt.Fprintln(w, "Token:      none (run 'vaultctx login')")
+	case tokenUnverified:
+		fmt.Fprintf(w, "Token:      cached, but lookup failed: %s\n", *info.Token.Error)
+	default:
+		var exp store.Token
+		if info.Token.ExpiresAt != nil {
+			exp.ExpiresAt = a.now().Add(time.Duration(*info.Token.TTLSeconds) * time.Second)
+		}
+		fmt.Fprintf(w, "Token:      valid, %s\n", a.describeExpiry(&exp))
+		fmt.Fprintf(w, "Identity:   %s\n", info.Token.DisplayName)
+		fmt.Fprintf(w, "Policies:   %s\n", strings.Join(info.Token.Policies, ", "))
+	}
 }
 
 func (a *app) describeExpiry(t *store.Token) string {

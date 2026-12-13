@@ -95,12 +95,41 @@ vaultctx NEW=OLD            rename OLD to NEW ('.' for the current one)
 vaultctx add NAME --address URL [--method M] [flags]
 vaultctx login [NAME]       log in again and cache the new token
 vaultctx logout [NAME]      revoke and forget the cached token
-vaultctx status [NAME]      show a context and its token
-vaultctx env [NAME] [--shell bash|zsh|fish|pwsh]
+vaultctx status [NAME] [--json]
+                            show a context and its token
+vaultctx env [NAME] [--shell bash|zsh|fish]
 vaultctx shell-init SHELL
 ```
 
 Set `VAULTCTX_IGNORE_FZF=1` to disable the fzf picker.
+
+`vaultctx status --json` prints the same information as a JSON object for
+prompts, dashboards and scripts:
+
+```json
+{
+  "context": "prod",
+  "address": "https://vault.example.com",
+  "namespace": "admin/team-a",
+  "auth": { "method": "oidc", "mount": "oidc", "role": "engineer" },
+  "token": {
+    "state": "valid",
+    "expires_at": "2026-01-02T15:04:05Z",
+    "ttl_seconds": 2700,
+    "display_name": "oidc-jdoe",
+    "policies": ["default", "engineer"],
+    "error": null
+  }
+}
+```
+
+`token.state` is `none` (no cached token, or it expired), `valid` (Vault
+accepted it), or `unverified` (cached, but the lookup failed: `error` says
+why, and `expires_at`/`ttl_seconds` come from the cache). `expires_at` is
+`null` for tokens that never expire (`ttl_seconds` is then `0`); both are
+`null` when there is no token. Like the text output, the command exits 0
+whatever the token state, so check `.token.state`, e.g.
+`vaultctx status --json | jq -e '.token.state == "valid"'`.
 
 ## Configuration
 
