@@ -231,11 +231,19 @@ func (a *app) switchTo(ctx context.Context, name string) error {
 	if _, err := a.ensureToken(ctx, c, false); err != nil {
 		return err
 	}
-	if from := a.active(cfg, st); from != c.Name {
-		st.Previous = from
-	}
-	st.Current = c.Name
-	if err := a.st.SaveState(st); err != nil {
+	// Logging in can take minutes (OIDC), so only lock for the state update
+	// and reload config and state to pick up concurrent changes.
+	if err := a.locked(func() error {
+		cfg, st, c, err = a.resolve(c.Name)
+		if err != nil {
+			return err
+		}
+		if from := a.active(cfg, st); from != c.Name {
+			st.Previous = from
+		}
+		st.Current = c.Name
+		return a.st.SaveState(st)
+	}); err != nil {
 		return err
 	}
 	if err := a.exportEnv(c); err != nil {
@@ -280,6 +288,11 @@ func (a *app) delete(names []string) error {
 	if len(names) == 0 {
 		return errUsage
 	}
+	unlock, err := a.st.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cfg, err := a.st.LoadConfig()
 	if err != nil {
 		return err
@@ -338,6 +351,11 @@ func (a *app) delete(names []string) error {
 }
 
 func (a *app) rename(oldName, newName string) error {
+	unlock, err := a.st.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cfg, st, c, err := a.resolve(oldName)
 	if err != nil {
 		return err
@@ -450,7 +468,7 @@ func (a *app) logout(ctx context.Context, name string) error {
 			fmt.Fprintf(a.errw, "warning: could not revoke token: %v\n", err)
 		}
 	}
-	if err := a.st.DeleteToken(c.Name); err != nil {
+	if err := a.locked(func() error { return a.st.DeleteToken(c.Name) }); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.errw, "Logged out of %q.\n", c.Name)
@@ -669,10 +687,21 @@ func (a *app) ensureToken(ctx context.Context, c *store.Context, force bool) (*s
 	ttl, _ := secret.TokenTTL()
 	tok := store.NewToken(id, ttl, a.now())
 	tok.Renewable, _ = secret.TokenIsRenewable()
-	if err := a.st.SaveToken(c.Name, tok); err != nil {
+	if err := a.locked(func() error { return a.st.SaveToken(c.Name, tok) }); err != nil {
 		return nil, err
 	}
 	return tok, nil
+}
+
+// locked runs fn while holding the store lock. Never call it with the lock
+// already held, and keep interactive work (logins, editors) outside it.
+func (a *app) locked(fn func() error) error {
+	unlock, err := a.st.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return fn()
 }
 
 // renewToken renews a cached token that is close to expiry with
@@ -697,7 +726,7 @@ func (a *app) renewToken(ctx context.Context, client *api.Client, c *store.Conte
 		fmt.Fprintf(a.errw, "Token for %q has reached its maximum TTL.\n", c.Name)
 		return nil
 	}
-	if err := a.st.SaveToken(c.Name, renewed); err != nil {
+	if err := a.locked(func() error { return a.st.SaveToken(c.Name, renewed) }); err != nil {
 		fmt.Fprintf(a.errw, "warning: could not cache renewed token: %v\n", err)
 	}
 	fmt.Fprintf(a.errw, "Renewed token for %q (%s).\n", c.Name, a.describeExpiry(renewed))

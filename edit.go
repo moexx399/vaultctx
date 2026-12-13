@@ -71,7 +71,12 @@ func (a *app) edit(ctx context.Context, args []string) error {
 		return err
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp)
+	keepTmp := false
+	defer func() {
+		if !keepTmp {
+			os.Remove(tmp)
+		}
+	}()
 	if err := f.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
 		f.Close()
 		return err
@@ -99,7 +104,25 @@ func (a *app) edit(ctx context.Context, args []string) error {
 		}
 		cfg, err := store.ParseConfig(data)
 		if err == nil {
-			if err := a.st.SaveConfigData(data); err != nil {
+			if err := a.locked(func() error {
+				// Don't overwrite changes another vaultctx (e.g. add or
+				// rename) made while the editor was open.
+				cur, err := os.ReadFile(path)
+				if errors.Is(err, os.ErrNotExist) {
+					cur, err = nil, nil
+					if !exists {
+						cur = orig
+					}
+				}
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(cur, orig) {
+					keepTmp = true
+					return fmt.Errorf("%s changed while you were editing; not saved (your edits are in %s)", path, tmp)
+				}
+				return a.st.SaveConfigData(data)
+			}); err != nil {
 				return err
 			}
 			if exists {

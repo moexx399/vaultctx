@@ -114,7 +114,7 @@ func (f *editFixture) assertNoLeftovers() {
 	f.t.Helper()
 	entries, _ := os.ReadDir(f.a.st.Dir)
 	for _, e := range entries {
-		if e.Name() != "config.yaml" {
+		if e.Name() != "config.yaml" && e.Name() != ".lock" {
 			f.t.Errorf("leftover file %s in store dir", e.Name())
 		}
 	}

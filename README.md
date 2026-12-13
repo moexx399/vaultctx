@@ -311,6 +311,11 @@ existing tokens; `vaultctx` simply logs in again the next time each context
 needs a token. Run `vaultctx logout` for each context first if you want the old
 backend cleaned up.
 
+Commands that change the config, state or token cache take an advisory lock
+on `.lock` in the same directory, so concurrent `vaultctx` runs (two
+terminals, a tmux popup) do not overwrite each other. The lock is not held
+while you log in, so a slow browser login does not block other shells.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Every change needs a
