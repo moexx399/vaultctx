@@ -1,6 +1,6 @@
 module github.com/moexx399/vaultctx
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/aws/aws-sdk-go v1.55.8
