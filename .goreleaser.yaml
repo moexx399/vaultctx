@@ -25,49 +25,11 @@ archives:
       - README.md
       - CHANGELOG.md
 
+# GoReleaser only builds. release.yml attests and publishes the files, and
+# homebrew-tap and scoop-bucket fetch new releases themselves. They expect
+# these archive names and checksums.txt.
 release:
-  github:
-    owner: moexx399
-    name: vaultctx
+  disable: true
 
 checksum:
   name_template: checksums.txt
-
-# Release notes come from changie via --release-notes (see
-# .github/workflows/release.yml). Do not set changelog.disable: it also skips
-# loading the --release-notes file, leaving the release body empty.
-
-homebrew_casks:
-  - name: vaultctx
-    binaries: [vaultctx]
-    homepage: https://github.com/moexx399/vaultctx
-    description: Switch between HashiCorp Vault contexts and cache their tokens
-    repository:
-      owner: moexx399
-      name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    hooks:
-      post:
-        # install_steps (GoReleaser >= v2.19) renders Homebrew's
-        # postflight_steps; the older `install` renders deprecated postflight.
-        install_steps: |
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/vaultctx"]
-          end
-
-# Scoop manifest for Windows (`scoop bucket add moexx399
-# https://github.com/moexx399/scoop-bucket`). release.yml sets
-# SCOOP_BUCKET_GITHUB_TOKEN from the SCOOP_BUCKET_GITHUB_TOKEN secret, or the
-# HOMEBREW_TAP_GITHUB_TOKEN secret if that is not set.
-scoops:
-  - name: vaultctx
-    homepage: https://github.com/moexx399/vaultctx
-    description: Switch between HashiCorp Vault contexts and cache their tokens
-    license: Apache-2.0
-    directory: bucket
-    repository:
-      owner: moexx399
-      name: scoop-bucket
-      # Only .Env is available in this template (no envOrDefault).
-      token: "{{ .Env.SCOOP_BUCKET_GITHUB_TOKEN }}"
-    commit_msg_template: "Scoop update for {{ .ProjectName }} version {{ .Tag }}"
