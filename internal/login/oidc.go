@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,6 +28,13 @@ const defaultOIDCPort = 8250
 // oidcTimeout bounds how long oidcLogin waits for the browser to complete
 // the login, e.g. when the tab is closed. A variable so tests can shorten it.
 var oidcTimeout = 5 * time.Minute
+
+// pageTimeout bounds how long the callback waits for the browser to take the
+// result page. A variable so tests can change it.
+var pageTimeout = 2 * time.Second
+
+// listen opens the callback listener. A variable so tests can slow it down.
+var listen = net.Listen
 
 type callbackResult struct {
 	secret *api.Secret
@@ -64,7 +72,7 @@ func oidcLogin(ctx context.Context, client *api.Client, mount string, a store.Au
 	}
 	listenAddr := cmp.Or(a.ListenAddress, "localhost")
 	callbackHost := cmp.Or(a.CallbackHost, "localhost")
-	ln, err := net.Listen("tcp", net.JoinHostPort(listenAddr, strconv.Itoa(port)))
+	ln, err := listen("tcp", net.JoinHostPort(listenAddr, strconv.Itoa(port)))
 	if err != nil {
 		return nil, fmt.Errorf("start OIDC callback listener: %w", err)
 	}
@@ -123,13 +131,23 @@ func oidcLogin(ctx context.Context, client *api.Client, mount string, a store.Au
 			}
 			res.secret, res.err = client.Logical().ReadWithDataWithContext(ctx, "auth/"+mount+"/oidc/callback", q)
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		status := http.StatusOK
+		page := "<html><body><h2>Vault login succeeded</h2><p>You can close this window.</p></body></html>"
 		if res.err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintf(w, "<html><body><h2>Vault login failed</h2><pre>%s</pre></body></html>", html.EscapeString(res.err.Error()))
-		} else {
-			fmt.Fprint(w, "<html><body><h2>Vault login succeeded</h2><p>You can close this window.</p></body></html>")
+			status = http.StatusBadRequest
+			page = fmt.Sprintf("<html><body><h2>Vault login failed</h2><pre>%s</pre></body></html>", html.EscapeString(res.err.Error()))
 		}
+		// Reporting the result stops the server, so send the whole page first.
+		// The length lets the browser see that the page is complete, and the
+		// deadline keeps a browser that doesn't read it from blocking the login.
+		rc := http.NewResponseController(w)
+		_ = rc.SetWriteDeadline(time.Now().Add(pageTimeout))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(page)))
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, page)
+		_ = rc.Flush()
 		once.Do(func() { results <- res })
 	})
 	srv := &http.Server{Handler: mux}
