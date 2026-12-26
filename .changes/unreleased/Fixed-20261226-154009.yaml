@@ -1,0 +1,3 @@
+kind: Fixed
+body: Send the whole result page to the browser before the OIDC login ends, so it no longer shows an empty page at random
+time: 2026-12-26T15:40:09.108953334-06:00
