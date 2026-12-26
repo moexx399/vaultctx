@@ -1,3 +1,0 @@
-kind: Fixed
-body: Check that the OIDC login URL is `https` (or `http` on localhost) before opening or printing it
-time: 2026-12-25T21:14:22.936499429-06:00
