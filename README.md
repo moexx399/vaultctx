@@ -326,7 +326,7 @@ leading `@`. Quote `@` values in YAML, where a bare `@` cannot start a value.
 | --- | --- |
 | `token` | prompts for a token (or `params.token`) and verifies it |
 | `userpass`, `ldap`, `okta`, `radius` | `username` + prompted password (or `params.password`); extra `params` such as `passcode` or `totp` are sent too |
-| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback`; gives up if the login is not completed within 5 minutes |
+| `oidc` | opens the browser, like `vault login -method=oidc`, with a local callback on `localhost:8250/oidc/callback`; gives up if the login is not completed within 5 minutes. The login URL must be `https`, or `http` on `localhost` or a loopback address |
 | `azure` | gets a token from the VM's managed identity, falling back to the Azure CLI (`az login`); `params` can set `subscription_id`, `resource_group_name`, `vm_name`, `vmss_name`, or `jwt`; `resource` changes the token audience |
 | `aws` | IAM login: signs an `sts:GetCallerIdentity` request with credentials from the default AWS SDK chain (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN`; `AWS_PROFILE` and `~/.aws/config`/`~/.aws/credentials`, including SSO and `credential_process`; web identity; then ECS/EC2 instance credentials); `region` sets the signing region (default `us-east-1`, must match the Vault server's STS configuration); `params.header_value` sets the `X-Vault-AWS-IAM-Server-ID` header when the mount requires one. `vaultctx add NAME --method aws --role R [--region REGION] [--param header_value=HOST]` |
 | anything else (`approle`, `jwt`, `kubernetes`, `github`, `cert`, ...) | writes `params` (plus `role`) to `auth/<mount>/login` |
