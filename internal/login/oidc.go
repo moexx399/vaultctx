@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/hashicorp/vault/api"
 
@@ -29,6 +31,24 @@ var oidcTimeout = 5 * time.Minute
 type callbackResult struct {
 	secret *api.Secret
 	err    error
+}
+
+// checkLoginURL accepts only a login URL that belongs in a browser: https
+// with a host, or http on this computer, made of printable characters.
+func checkLoginURL(raw string) error {
+	u, err := url.Parse(raw)
+	printable := !strings.ContainsFunc(raw, func(r rune) bool { return !unicode.IsPrint(r) || r == ' ' })
+	if err == nil && printable && u.Hostname() != "" {
+		if u.Scheme == "https" || u.Scheme == "http" && isLoopback(u.Hostname()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("refusing the login URL from Vault: want an https URL (or http on localhost), got %+q", raw)
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 // oidcLogin performs the same browser flow as `vault login -method=oidc`:
@@ -74,6 +94,9 @@ func oidcLogin(ctx context.Context, client *api.Client, mount string, a store.Au
 	}
 	if authURL == "" {
 		return nil, fmt.Errorf("vault returned no OIDC auth URL; check that %s is an allowed_redirect_uri for role %q", data["redirect_uri"], role)
+	}
+	if err := checkLoginURL(authURL); err != nil {
+		return nil, err
 	}
 
 	results := make(chan callbackResult, 1)
