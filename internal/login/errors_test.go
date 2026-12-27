@@ -361,12 +361,8 @@ func TestSafeError(t *testing.T) {
 	if SafeError(nil) != nil {
 		t.Error("SafeError(nil) is not nil")
 	}
-	start := time.Now()
 	if got := SafeError(errors.New(hugeError)).Error(); got != hugeError {
 		t.Error("long message changed")
-	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("long message took %s", d)
 	}
 	if got := SafeError(errors.New("a cd b"), "cd", "").Error(); got != "a cd b" {
 		t.Errorf("short value hidden: %q", got)

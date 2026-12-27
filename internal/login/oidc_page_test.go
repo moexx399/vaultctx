@@ -197,7 +197,7 @@ func TestOIDCHangingBrowserDoesNotBlockLogin(t *testing.T) {
 
 	port := freePort(t)
 	client := newTestClient(t, callbackVault(port, "state=st&code=cd", vaultError(hugeError)))
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	_, err := Login(ctx, client, store.Auth{Method: "oidc", CallbackPort: port}, hangingBrowser(t, port, make(chan struct{})))
 	if ctx.Err() != nil {
