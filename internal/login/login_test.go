@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
@@ -38,14 +39,32 @@ func writeAuth(w http.ResponseWriter, token string) {
 	})
 }
 
+// callbackListener is the listener behind the port from the last freePort.
+var callbackListener *net.TCPListener
+
+// freePort returns a port for the OIDC callback. It keeps listening on it and
+// hands that listener to the login, so nothing else can take the port.
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "localhost:0")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	callbackListener = ln.(*net.TCPListener)
+	port := ln.Addr().(*net.TCPAddr).Port
+	old := listen
+	listen = func(network, addr string) (net.Listener, error) {
+		host, p, err := net.SplitHostPort(addr)
+		if err != nil || network != "tcp" || !isLoopback(host) || p != strconv.Itoa(port) {
+			t.Errorf("listen(%q, %q), want tcp on localhost port %d", network, addr, port)
+		}
+		return ln, nil
+	}
+	t.Cleanup(func() {
+		listen = old
+		ln.Close()
+	})
+	return port
 }
 
 func TestPasswordLoginPromptsAndExpandsParams(t *testing.T) {

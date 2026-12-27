@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -34,11 +35,12 @@ func (c slowConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
+// slowReplies applies to the port from freePort, so call that first.
 func slowReplies(t *testing.T) {
 	t.Helper()
 	old := listen
 	listen = func(network, addr string) (net.Listener, error) {
-		ln, err := net.Listen(network, addr)
+		ln, err := old(network, addr)
 		if err != nil {
 			return nil, err
 		}
@@ -67,14 +69,13 @@ func vaultError(msg string) http.HandlerFunc {
 	}
 }
 
-func checkPortFree(t *testing.T, port int) {
+// checkPortFree checks that the login closed the listener from freePort. It
+// does not listen on the port again: another program may have it by now.
+func checkPortFree(t *testing.T) {
 	t.Helper()
-	ln, err := net.Listen("tcp", fmt.Sprintf("localhost:%d", port))
-	if err != nil {
-		t.Errorf("callback port still in use: %v", err)
-		return
+	if err := callbackListener.SetDeadline(time.Now()); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("callback listener still open (%v)", err)
 	}
-	ln.Close()
 }
 
 func TestOIDCBrowserGetsWholePage(t *testing.T) {
@@ -91,8 +92,8 @@ func TestOIDCBrowserGetsWholePage(t *testing.T) {
 		{"vault error", "state=st&code=cd", vaultError("role not found"), http.StatusBadRequest, "role not found", "role not found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			slowReplies(t)
 			port := freePort(t)
+			slowReplies(t)
 			client := newTestClient(t, callbackVault(port, tt.query, tt.exchange))
 
 			type reply struct {
@@ -125,7 +126,7 @@ func TestOIDCBrowserGetsWholePage(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("err = %v, want %q", err, tt.wantErr)
 			}
-			checkPortFree(t, port)
+			checkPortFree(t)
 
 			got := <-replies
 			if got.err != nil {
@@ -163,7 +164,7 @@ func TestOIDCIdleConnectionDoesNotDelayLogin(t *testing.T) {
 	if d := time.Since(start); d > pageTimeout/2 {
 		t.Errorf("login took %s", d)
 	}
-	checkPortFree(t, port)
+	checkPortFree(t)
 }
 
 // hangingBrowser requests the callback but never reads the reply. reading is
@@ -205,7 +206,7 @@ func TestOIDCHangingBrowserDoesNotBlockLogin(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "xxx") {
 		t.Error("the Vault error was not returned")
 	}
-	checkPortFree(t, port)
+	checkPortFree(t)
 }
 
 func TestOIDCCancelWhileSendingPage(t *testing.T) {
@@ -231,5 +232,5 @@ func TestOIDCCancelWhileSendingPage(t *testing.T) {
 	if d := time.Since(cancelled); d > 5*time.Second {
 		t.Errorf("cancel took %s", d)
 	}
-	checkPortFree(t, port)
+	checkPortFree(t)
 }

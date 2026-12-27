@@ -3,7 +3,6 @@ package login
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os/user"
@@ -58,17 +57,8 @@ func Login(ctx context.Context, client *api.Client, a store.Auth, ui UI) (*api.S
 		}
 		secret, err = client.Logical().WriteWithContext(ctx, "auth/"+mount+"/login", data)
 	}
-	if err != nil {
-		return nil, err
-	}
-	if secret == nil {
-		return nil, errors.New("vault returned an empty login response")
-	}
-	if secret.Auth != nil && secret.Auth.MFARequirement != nil {
-		return nil, errors.New("login MFA is required by this auth method, which vaultctx does not support")
-	}
-	if id, _ := secret.TokenID(); id == "" {
-		return nil, errors.New("vault login response contained no token")
+	if err := checkResponse(secret, err); err != nil {
+		return nil, SafeError(err, hiddenFields(data)...)
 	}
 	return secret, nil
 }
@@ -80,6 +70,7 @@ func tokenLogin(ctx context.Context, client *api.Client, data map[string]any, ui
 		if tok, err = ui.ReadSecret("Token: "); err != nil {
 			return nil, err
 		}
+		data["token"] = tok
 	}
 	client.SetToken(tok)
 	return client.Auth().Token().LookupSelfWithContext(ctx)

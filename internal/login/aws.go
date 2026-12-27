@@ -28,7 +28,8 @@ func awsLogin(ctx context.Context, client *api.Client, mount, role, region strin
 		return nil, fmt.Errorf("load AWS config: %w", err)
 	}
 	creds := sess.Config.Credentials
-	if _, err := creds.GetWithContext(ctx); err != nil {
+	keys, err := creds.GetWithContext(ctx)
+	if err != nil {
 		return nil, fmt.Errorf("get AWS credentials: %w", err)
 	}
 	if region == "" {
@@ -41,7 +42,12 @@ func awsLogin(ctx context.Context, client *api.Client, mount, role, region strin
 	if role != "" {
 		loginData["role"] = role
 	}
-	return client.Logical().WriteWithContext(ctx, "auth/"+mount+"/login", loginData)
+	secret, err := client.Logical().WriteWithContext(ctx, "auth/"+mount+"/login", loginData)
+	if err := checkResponse(secret, err); err != nil {
+		headers, _ := loginData["iam_request_headers"].(string)
+		return nil, SafeError(err, keys.SecretAccessKey, keys.SessionToken, headers)
+	}
+	return secret, nil
 }
 
 // awsHeaderValue returns the X-Vault-AWS-IAM-Server-ID header value from the
