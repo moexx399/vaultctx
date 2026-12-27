@@ -22,10 +22,7 @@ import (
 // would also match parts of ordinary words.
 const minHidden = 4
 
-var (
-	urlUserinfo = regexp.MustCompile(`://[^/\s"'<>]*@`)
-	urlQuery    = regexp.MustCompile(`[?#][^\s"'<>]*=[^\s"'<>]*`)
-)
+var urlUserinfo = regexp.MustCompile(`://[^/\s"'<>]*@`)
 
 // SafeError returns err, from a request to Vault or a login provider, as a
 // short message for the user: the reason, without the request URL, URL
@@ -38,8 +35,32 @@ func SafeError(err error, hidden ...string) error {
 	msg := strings.TrimSpace(printable(message(err)))
 	msg = hiddenReplacer(hidden).Replace(msg)
 	msg = urlUserinfo.ReplaceAllString(msg, "://")
-	msg = urlQuery.ReplaceAllString(msg, "?...")
-	return errors.New(msg)
+	return errors.New(cutQueries(msg))
+}
+
+// cutQueries replaces URL queries and fragments that contain values. It scans
+// by hand because a regular expression takes seconds on a very long message.
+func cutQueries(s string) string {
+	var b strings.Builder
+	for {
+		i := strings.IndexAny(s, "?#")
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:i])
+		s = s[i:]
+		end := strings.IndexAny(s, " \t\r\n\"'<>")
+		if end < 0 {
+			end = len(s)
+		}
+		if strings.Contains(s[:end], "=") {
+			b.WriteString("?...")
+		} else {
+			b.WriteString(s[:end])
+		}
+		s = s[end:]
+	}
 }
 
 // message returns err's text with the errors that contain a request URL, at

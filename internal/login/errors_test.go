@@ -349,6 +349,7 @@ func TestSafeError(t *testing.T) {
 		{"nested URL error", &url.Error{Op: "Get", URL: "https://v/?state=" + testState, Err: dial}, "connection refused"},
 		{"flattened", fmt.Errorf("a: %v", dial), `a: Get "https://v/x?...": connection refused`},
 		{"timeout", &url.Error{Op: "Get", URL: dial.URL, Err: context.DeadlineExceeded}, "request timed out"},
+		{"queries", errors.New(`why? see /a?b=c#d, "/e#f=g" and /h?i#j=k`), `why? see /a?... "/e?..." and /h?...`},
 		{"userinfo", errors.New("bad https://user:" + testState + "@v/x"), "bad https://v/x"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -359,6 +360,13 @@ func TestSafeError(t *testing.T) {
 	}
 	if SafeError(nil) != nil {
 		t.Error("SafeError(nil) is not nil")
+	}
+	start := time.Now()
+	if got := SafeError(errors.New(hugeError)).Error(); got != hugeError {
+		t.Error("long message changed")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("long message took %s", d)
 	}
 	if got := SafeError(errors.New("a cd b"), "cd", "").Error(); got != "a cd b" {
 		t.Errorf("short value hidden: %q", got)
