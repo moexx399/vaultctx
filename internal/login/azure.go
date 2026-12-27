@@ -41,7 +41,7 @@ func azureLogin(ctx context.Context, client *api.Client, mount, role, resource s
 		} else {
 			var cliErr error
 			if jwt, cliErr = azCLIToken(ctx, resource); cliErr != nil {
-				return nil, fmt.Errorf("get Azure token: managed identity: %v; Azure CLI: %v", imdsErr, cliErr)
+				return nil, fmt.Errorf("get Azure token: managed identity: %w; Azure CLI: %w", imdsErr, cliErr)
 			}
 		}
 		data["jwt"] = jwt

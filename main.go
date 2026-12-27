@@ -465,7 +465,7 @@ func (a *app) logout(ctx context.Context, name string) error {
 		}
 		client.SetToken(tok.Token)
 		if err := client.Auth().Token().RevokeSelfWithContext(ctx, ""); err != nil {
-			fmt.Fprintf(a.errw, "warning: could not revoke token: %v\n", err)
+			fmt.Fprintf(a.errw, "warning: could not revoke token: %v\n", login.SafeError(err, tok.Token))
 		}
 	}
 	if err := a.locked(func() error { return a.st.DeleteToken(c.Name) }); err != nil {
@@ -579,7 +579,7 @@ func (a *app) statusInfo(ctx context.Context, name string) (*statusInfo, error) 
 	client.SetToken(tok.Token)
 	secret, err := client.Auth().Token().LookupSelfWithContext(ctx)
 	if err != nil {
-		msg := err.Error()
+		msg := login.SafeError(err, tok.Token).Error()
 		info.Token.State = tokenUnverified
 		info.Token.Error = &msg
 		info.Token.setExpiry(tok, now)
@@ -671,7 +671,7 @@ func (a *app) ensureToken(ctx context.Context, c *store.Context, force bool) (*s
 				fmt.Fprintf(a.errw, "Cached token for %q is no longer valid.\n", c.Name)
 			default:
 				// Keep working offline or when Vault is briefly unreachable.
-				fmt.Fprintf(a.errw, "warning: could not verify cached token: %v\n", err)
+				fmt.Fprintf(a.errw, "warning: could not verify cached token: %v\n", login.SafeError(err, tok.Token))
 				return tok, nil
 			}
 		}
@@ -713,7 +713,7 @@ func (a *app) renewToken(ctx context.Context, client *api.Client, c *store.Conte
 	defer client.SetToken("")
 	secret, err := client.Auth().Token().RenewSelfWithContext(ctx, 0)
 	if err != nil {
-		fmt.Fprintf(a.errw, "Could not renew token for %q: %v\n", c.Name, err)
+		fmt.Fprintf(a.errw, "Could not renew token for %q: %v\n", c.Name, login.SafeError(err, tok.Token))
 		return nil
 	}
 	ttl, err := secret.TokenTTL()
@@ -846,7 +846,7 @@ func newClient(c *store.Context) (*api.Client, error) {
 	}
 	client, err := api.NewClient(cfg)
 	if err != nil {
-		return nil, err
+		return nil, login.SafeError(err)
 	}
 	client.SetToken("")
 	if c.Namespace != "" {

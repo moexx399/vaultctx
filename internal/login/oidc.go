@@ -54,6 +54,17 @@ func checkLoginURL(raw string) error {
 	return fmt.Errorf("refusing the login URL from Vault: want an https URL (or http on localhost), got %+q", raw)
 }
 
+// quotedQuery returns the query and fragment of raw the way checkLoginURL
+// quotes them in its error.
+func quotedQuery(raw string) string {
+	i := strings.IndexAny(raw, "?#")
+	if i < 0 {
+		return ""
+	}
+	q := fmt.Sprintf("%+q", raw[i+1:])
+	return q[1 : len(q)-1]
+}
+
 func isLoopback(host string) bool {
 	ip := net.ParseIP(host)
 	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
@@ -101,10 +112,10 @@ func oidcLogin(ctx context.Context, client *api.Client, mount string, a store.Au
 		authURL, _ = secret.Data["auth_url"].(string)
 	}
 	if authURL == "" {
-		return nil, fmt.Errorf("vault returned no OIDC auth URL; check that %s is an allowed_redirect_uri for role %q", data["redirect_uri"], role)
+		return secret, fmt.Errorf("vault returned no OIDC auth URL; check that %s is an allowed_redirect_uri for role %q", data["redirect_uri"], role)
 	}
 	if err := checkLoginURL(authURL); err != nil {
-		return nil, err
+		return nil, SafeError(err, quotedQuery(authURL))
 	}
 
 	results := make(chan callbackResult, 1)
@@ -130,10 +141,13 @@ func oidcLogin(ctx context.Context, client *api.Client, mount string, a store.Au
 				"client_nonce": {nonce},
 			}
 			res.secret, res.err = client.Logical().ReadWithDataWithContext(ctx, "auth/"+mount+"/oidc/callback", q)
+			res.err = checkResponse(res.secret, res.err)
 		}
 		status := http.StatusOK
 		page := "<html><body><h2>Vault login succeeded</h2><p>You can close this window.</p></body></html>"
 		if res.err != nil {
+			res.secret = nil
+			res.err = SafeError(res.err, r.Form.Get("state"), r.Form.Get("code"), r.Form.Get("id_token"), nonce)
 			status = http.StatusBadRequest
 			page = fmt.Sprintf("<html><body><h2>Vault login failed</h2><pre>%s</pre></body></html>", html.EscapeString(res.err.Error()))
 		}
