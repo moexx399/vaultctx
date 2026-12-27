@@ -2,6 +2,7 @@ package login
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,9 @@ func SafeError(err error, hidden ...string) error {
 // message returns err's text with the errors that contain a request URL, at
 // any depth, replaced by their reason.
 func message(err error) string {
+	if err == context.DeadlineExceeded {
+		return "request timed out"
+	}
 	var wrapped []error
 	switch e := err.(type) {
 	case *api.ResponseError:
@@ -91,6 +95,10 @@ func urlMessage(e *url.Error) string {
 		return "invalid URL: " + message(e.Err)
 	case errors.Is(e.Err, io.EOF):
 		return "the connection was closed without a response"
+	case strings.HasPrefix(e.Err.Error(), "failed to parse Location header"):
+		return "the server sent an invalid redirect"
+	case errors.Is(e.Err, context.DeadlineExceeded):
+		return message(context.DeadlineExceeded)
 	case e.Timeout():
 		return "request timed out: " + message(e.Err)
 	}
@@ -123,20 +131,27 @@ func hiddenReplacer(values []string) *strings.Replacer {
 		enc := json.NewEncoder(&plain)
 		enc.SetEscapeHTML(false)
 		_ = enc.Encode(v)
-		forms = append(forms, v, printable(v), html.EscapeString(v),
-			strings.Trim(string(quoted), `"`), strings.Trim(strings.TrimSpace(plain.String()), `"`))
+		encoded := []string{v, printable(v), unquote(string(quoted)), unquote(strings.TrimSpace(plain.String()))}
 		for _, u := range []string{url.QueryEscape(v), url.PathEscape(v)} {
-			forms = append(forms, u, percentEncoded.ReplaceAllStringFunc(u, strings.ToLower))
+			encoded = append(encoded, u, percentEncoded.ReplaceAllStringFunc(u, strings.ToLower))
+		}
+		for _, e := range encoded {
+			forms = append(forms, e, html.EscapeString(e))
 		}
 	}
 	forms = slices.DeleteFunc(forms, func(f string) bool { return len(f) < minHidden })
 	// Longest first, so a value that starts with another one is hidden whole.
-	slices.SortFunc(forms, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	slices.SortFunc(forms, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b)) })
 	var pairs []string
 	for _, f := range slices.Compact(forms) {
 		pairs = append(pairs, f, "[hidden]")
 	}
 	return strings.NewReplacer(pairs...)
+}
+
+// unquote removes the quotes around a JSON string.
+func unquote(s string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(s, `"`), `"`)
 }
 
 // publicFields are the login fields that may appear in messages.
